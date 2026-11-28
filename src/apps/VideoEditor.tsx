@@ -234,6 +234,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   }, [getToken, clip, song]);
   // A draft per clip in this browser, so closing the window doesn't lose the captions and settings
   const draftKey = clip && `sk_video_${clip.space}/${clip.path}`;
+  const fullLength = useRef(false);
   const loadingDraft = useRef(false); // the first save after a load would write the empty state over the draft
   useEffect(() => {
     if (!clip) return;
@@ -244,9 +245,13 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         .pop()!
         .replace(/\.[^.]+$/, '')} edit`,
     );
+    fullLength.current = false;
     try {
       const d = JSON.parse(localStorage.getItem(draftKey!) || 'null');
-      if (!d) return;
+      if (!d) {
+        fullLength.current = true; // a clip with no draft starts as long as the clip itself (up to 3 minutes)
+        return;
+      }
       setSong(d.song);
       setSongAt(d.songAt);
       setStart(d.start);
@@ -940,7 +945,12 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
               }}
               onLoadedMetadata={(e) => {
                 if (proxy) setMsg('');
-                setClipLength(e.currentTarget.duration || 0);
+                const len = e.currentTarget.duration || 0;
+                setClipLength(len);
+                if (fullLength.current && len) {
+                  fullLength.current = false;
+                  setDuration(Math.max(1, Math.min(180, Math.floor(len * 10) / 10)));
+                }
                 e.currentTarget.currentTime = start;
               }}
               style={{ display: 'none' }}
