@@ -94,6 +94,7 @@ function beatPieces(
   pace: Pace,
   order: number[] = clips.map((_, i) => i),
 ): Piece[] {
+  if (!clips.length) return []; // no clip open yet (the Video tab starts empty)
   const cuts: number[] = [];
   if (grid && pace !== 'off' && clips.length)
     grid.beats.forEach((b, i) => {
