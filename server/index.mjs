@@ -1161,6 +1161,11 @@ async function projectsApi(req, res, url) {
         .reverse(),
     );
   }
+  // Clear the tray: empties your own log (on every device), the other members' logs stay as they are
+  if (req.method === 'DELETE' && q.has('notifications')) {
+    await writeFile(join(DATA, 'notifications', `${user.username}.jsonl`), '').catch(() => {});
+    return json(res, { ok: true });
+  }
   if (req.method === 'GET' && q.has('mine')) {
     const list = [];
     for (const p of Object.values(await loadProjects())) {

@@ -411,6 +411,18 @@ try {
   await call('bob', `/api/notes?path=${encodeURIComponent('C:/Desktop/a.txt')}`, 'DELETE');
   check('a deleted note is gone', !(await call('bob', '/api/notes')).data.notes['C:/Desktop/a.txt']);
 
+  // Clear in the notification tray empties your own log, not anyone else's
+  for (const u of ['bob', 'carol']) {
+    mkdirSync(join(dir, 'data', 'notifications'), { recursive: true });
+    writeFileSync(
+      join(dir, 'data', 'notifications', `${u}.jsonl`),
+      JSON.stringify({ id: u, at: new Date().toISOString(), text: 'hi' }) + '\n',
+    );
+  }
+  check('clear notifications works', (await call('bob', '/api/projects?notifications', 'DELETE')).status === 200);
+  check('cleared notifications stay gone', (await call('bob', '/api/projects?notifications')).data.length === 0);
+  check("clearing leaves others' notifications", (await call('carol', '/api/projects?notifications')).data.length === 1);
+
   // A store that can't be read (locked, or here a folder in its place) is an error, never an empty list that the
   // next save would write over the real file
   mkdirSync(join(dir, 'data', 'outreach.json'));
