@@ -338,10 +338,12 @@ export const NotificationTray: React.FC = () => {
                   onClick={() => {
                     setMessages([]);
                     write(MESSAGES, []);
+                    setServer([]);
+                    api('/api/projects?notifications', { method: 'DELETE' }).catch(load);
                   }}
-                  title="Clears the message log in this browser (project updates stay in your profile)"
+                  title="Clears every notification, on all your devices"
                 >
-                  Clear messages
+                  Clear all
                 </button>
                 <button style={btn} onClick={() => setOpen(false)}>
                   Close
