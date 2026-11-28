@@ -9940,7 +9940,10 @@ let asr = null; // the model, loading or loaded (downloaded once into data/model
 let asrError = '';
 let asrSince = 0; // when the current load started, so a load that stalls (a dropped download) is started over
 let wordsQueue = Promise.resolve();
-const WHISPER = process.env.SK_WHISPER_MODEL || 'onnx-community/whisper-base_timestamped';
+// small hears lyrics far better than base (fewer wrong words, tighter word times); base is the fallback if small won't load
+const WHISPER = process.env.SK_WHISPER_MODEL || 'onnx-community/whisper-small_timestamped';
+const WHISPER_FALLBACK = 'onnx-community/whisper-base_timestamped';
+const WHISPER_LANGUAGE = process.env.SK_WHISPER_LANGUAGE || 'english'; // set, so a quiet or sung intro isn't heard as another language
 const plainWord = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /** When each lyric word is sung: lyric words matched in order to the heard words (longest common run), the
@@ -9983,7 +9986,11 @@ async function hear(pcm) {
     const load = import('@huggingface/transformers')
       .then(({ pipeline, env }) => {
         env.cacheDir = join(DATA, 'models');
-        return pipeline('automatic-speech-recognition', WHISPER);
+        return pipeline('automatic-speech-recognition', WHISPER).catch((e) => {
+          if (WHISPER === WHISPER_FALLBACK) throw e;
+          console.error(`Lyric listener: ${WHISPER} failed to load (${e.message}), using ${WHISPER_FALLBACK}`);
+          return pipeline('automatic-speech-recognition', WHISPER_FALLBACK);
+        });
       })
       .then((m) => {
         if (asr === load) asrSince = 0;
@@ -10005,7 +10012,13 @@ async function hear(pcm) {
   const model = await Promise.race([asr.catch(() => null), new Promise((r) => setTimeout(r, 20e3, null))]);
   if (!model)
     fail(503, asrError || 'The lyric listener is getting ready (the first time it downloads its model, a few minutes). Try again shortly.');
-  const out = await model(pcm, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5 });
+  const out = await model(pcm, {
+    return_timestamps: 'word',
+    chunk_length_s: 30,
+    stride_length_s: 5,
+    language: WHISPER_LANGUAGE,
+    task: 'transcribe',
+  });
   return (out.chunks || []).filter((c) => c.text.trim()).map((c) => ({ w: c.text.trim(), t: c.timestamp[0] ?? 0 }));
 }
 
@@ -10079,6 +10092,12 @@ async function songWords(file, input) {
 }
 
 const videoJobs = new Map(); // id -> job (until the server restarts)
+// Listening to a whole video can outlast a web request (Cloudflare gives up at 100 s), so it runs as a job the editor checks on
+const wordsJobs = new Map(); // id -> { by, at, done, result?, status?, error? }
+const pendingWords = (res, id) => {
+  res.writeHead(202, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify({ job: id, pending: true }));
+};
 let videoQueue = Promise.resolve();
 
 async function videoApi(req, res, url) {
@@ -10093,6 +10112,13 @@ async function videoApi(req, res, url) {
         .slice(-40)
         .reverse(),
     );
+  if (req.method === 'GET' && what === 'words') {
+    const job = wordsJobs.get(url.pathname.split('/')[4] || '');
+    if (!job || job.by !== user.username) fail(404, 'No such listening job');
+    if (!job.done) return pendingWords(res, job.id);
+    if (job.error) fail(job.status, job.error);
+    return json(res, job.result);
+  }
   if (!(req.method === 'POST' && (what === 'render' || what === 'words'))) fail(404, 'Unknown video action');
 
   // captions come as pictures: a bigger request than usual
@@ -10112,7 +10138,20 @@ async function videoApi(req, res, url) {
     const fmt = kinds[extname(abs).toLowerCase()];
     return { space, abs, fmt };
   };
-  if (what === 'words') return json(res, await songWords(file, input));
+  if (what === 'words') {
+    for (const [id, j] of wordsJobs) if (Date.now() - j.at > 3.6e6) wordsJobs.delete(id); // an hour to collect a result
+    const job = { id: randomUUID(), by: user.username, at: Date.now(), done: false };
+    wordsJobs.set(job.id, job);
+    const run = songWords(file, input).then(
+      (r) => Object.assign(job, { done: true, result: r }),
+      (e) => Object.assign(job, { done: true, status: e.status || 500, error: e.status ? e.message : "Couldn't listen to it" }),
+    );
+    // short ones answer straight away; long ones answer with the job to check on
+    await Promise.race([run, new Promise((r) => setTimeout(r, 25e3))]);
+    if (!job.done) return pendingWords(res, job.id);
+    if (job.error) fail(job.status, job.error);
+    return json(res, job.result);
+  }
   const clip = file(input.clip, VIDEO_IN);
   if (!clip.fmt) fail(400, 'Pick a video (MP4, MOV, M4V or WebM)');
   if (!(await stat(clip.abs).catch(() => null))?.isFile()) fail(404, 'That video is gone');

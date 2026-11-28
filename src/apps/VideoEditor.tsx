@@ -6,6 +6,7 @@ import FilePicker, { FileRef } from '../components/FilePicker';
 import { sharedAudio } from '../utils/sound';
 import { beatGrid, estimateTempo, waveformPeaks } from '../utils/audioAnalysis';
 import { lightAudio } from './fileTypes';
+import { uploadFiles } from '../utils/upload';
 import type { ContentItem } from './ShotContent';
 import { fileUrl, LogOn, shell, toolbar, button, statusBar } from './TeamFiles';
 
@@ -166,6 +167,38 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   const [lyrics, setLyrics] = useState('');
   const [capStyle, setCapStyle] = useState<TextStyle>('grid');
   const [picking, setPicking] = useState<null | 'clip' | 'song' | 'more'>(null);
+  // A video from this phone or computer: saved into a team folder first (the server renders from there), then opened
+  const upInput = useRef<HTMLInputElement>(null);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  const uploadTo = async (dir: FileRef) => {
+    const f = upFile!;
+    setUpFile(null);
+    try {
+      localStorage.setItem('sk_video_upload_dir', JSON.stringify(dir));
+    } catch {
+      // storage blocked: the picker just starts at the top next time
+    }
+    setMsg(`Uploading ${f.name}...`);
+    try {
+      const [name] = await uploadFiles(getToken, dir.space, dir.path.split('/'), [{ file: f, name: f.name }], (sent, total) =>
+        setMsg(`Uploading ${f.name}: ${Math.round((sent / total) * 100)}%`),
+      );
+      setClip({ space: dir.space, path: `${dir.path}/${name}` });
+      setStart(0);
+      setProxy(false);
+      setPlaying(false);
+      setMsg(`${name} is saved in ${dir.path} and open.`);
+    } catch (e) {
+      setMsg(`Couldn't upload: ${(e as Error).message}`);
+    }
+  };
+  const lastUpDir = (): FileRef | null => {
+    try {
+      return JSON.parse(localStorage.getItem('sk_video_upload_dir') || 'null');
+    } catch {
+      return null;
+    }
+  };
   const [more, setMore] = useState<{ ref: FileRef; from: number }[]>([]); // the other clips the beat cuts use
   const [pace, setPace] = useState<Pace>('off');
   const [lengths, setLengths] = useState<Record<string, number>>({});
@@ -411,7 +444,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     setMsg(`Tap on every ${byWord ? 'word' : 'line'} as it's sung: the button, T or Enter.`);
   };
   // Lyric lines + when each word (or each line) starts -> captions that hold until the next line
-  const timeLines = (lines: string[], times: number[], byWord: boolean) => {
+  const timeLines = (lines: string[], times: number[], byWord: boolean, len = duration) => {
     const y = caps[0]?.y ?? 50;
     const out: Cap[] = [];
     let k = 0;
@@ -421,7 +454,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       k += count;
       if (!own.length) return;
       const next = byWord ? times[k] : times[i + 1];
-      const end = Math.min(duration, next ?? Infinity, own[own.length - 1] + (byWord ? 2 : 5));
+      const end = Math.min(len, next ?? Infinity, own[own.length - 1] + (byWord ? 2 : 5));
       out.push({
         id: newId(),
         text: line,
@@ -448,26 +481,39 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   const [hearing, setHearing] = useState(false);
   const autoTime = async () => {
     if (!song && !clip) return;
+    // With no song it captions the whole clip from the start point (the edit grows to fit, up to 3 minutes)
+    const len = !song && clipLength ? Math.max(duration, Math.min(180, Math.round((clipLength - start) * 10) / 10)) : duration;
+    if (len !== duration) setDuration(len);
     setHearing(true);
-    setMsg(`Listening to the ${song ? 'song' : "clip's sound"} for the words (the first time on the server can take a few minutes)...`);
+    setMsg(
+      `Listening to ${song ? 'the song' : `the whole clip (${Math.round(len)} s)`} for the words. A long one takes a minute or two; the first time on the server can take a few minutes more...`,
+    );
     try {
-      const r: { heard: { w: string; t: number }[]; times: number[] | null } = await api('/api/video/words', {
+      type Heard = { heard: { w: string; t: number }[]; times: number[] | null };
+      let r: Heard | { job: string; pending: true } = await api('/api/video/words', {
         method: 'POST',
-        body: JSON.stringify({ song, songAt, clip, clipAt: start, duration, lyrics }),
+        body: JSON.stringify({ song, songAt, clip, clipAt: start, duration: len, lyrics }),
       });
+      // a long listen comes back as a job: check on it until it's done
+      for (let i = 0; 'pending' in r && i < 600; i++) {
+        await new Promise((ok) => setTimeout(ok, 2000));
+        r = await api(`/api/video/words/${r.job}`);
+      }
+      if ('pending' in r) throw new Error('Listening took too long. Try a shorter part, or tap the timing.');
       let lines = lyricLines;
-      let times = r.times;
+      const res = r as Heard;
+      let times = res.times;
       if (!times) {
         const rows: string[][] = [];
-        r.heard.forEach((h, i) => {
-          if (!i || h.t - r.heard[i - 1].t > 0.7 || rows[rows.length - 1].length >= 7) rows.push([]);
+        res.heard.forEach((h, i) => {
+          if (!i || h.t - res.heard[i - 1].t > 0.7 || rows[rows.length - 1].length >= 7) rows.push([]);
           rows[rows.length - 1].push(h.w.toLowerCase().replace(/[.,!?]+$/, ''));
         });
         lines = rows.map((x) => x.join(' '));
-        times = r.heard.map((h) => h.t);
+        times = res.heard.map((h) => h.t);
         setLyrics(lines.join('\n'));
       }
-      const out = timeLines(lines, times, true);
+      const out = timeLines(lines, times, true, len);
       setMsg(`${out.length} line${out.length === 1 ? '' : 's'} timed by ear. Play it back and fix any word's line times, or tap instead.`);
     } catch (e) {
       setMsg((e as Error).message);
@@ -775,6 +821,20 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         <button style={{ ...button, fontWeight: 700 }} onClick={() => setPicking('clip')}>
           {clip ? 'Change clip...' : 'Pick a clip...'}
         </button>
+        <button style={button} onClick={() => upInput.current?.click()} title="Upload a video from this device into a team folder">
+          {narrow ? 'Upload...' : 'Upload video...'}
+        </button>
+        <input
+          ref={upInput}
+          type="file"
+          accept="video/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) setUpFile(f);
+          }}
+        />
         <button style={button} onClick={() => setPicking('song')}>
           {song ? `♪ ${song.path.split('/').pop()}` : 'Add a song...'}
         </button>
@@ -1391,6 +1451,14 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
             </button>
           ))}
         </div>
+      )}
+      {upFile && (
+        <FilePicker
+          title={`Save ${upFile.name} in...`}
+          mode="folder"
+          start={lastUpDir()}
+          onPick={(r) => (r ? void uploadTo(r) : setUpFile(null))}
+        />
       )}
       {picking && (
         <FilePicker
