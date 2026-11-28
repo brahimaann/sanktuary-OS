@@ -3678,6 +3678,7 @@ ${thisYear}-03;Comma Song;0,456`,
     spoken.status === 200 && JSON.parse(spoken.text).heard.length === 5 && JSON.parse(spoken.text).times === null,
     spoken.text,
   );
+  check('an unknown listening job is not found', (await call('bob', '/api/video/words/nope', 'GET')).status === 404);
   check(
     'clip timing reads only clips you can see',
     (await call('carol', '/api/video/words', 'POST', { clip: { space: 'up', path: 'clip.mp4' }, duration: 2 })).status >= 403,
