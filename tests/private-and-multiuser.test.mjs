@@ -411,6 +411,15 @@ try {
   await call('bob', `/api/notes?path=${encodeURIComponent('C:/Desktop/a.txt')}`, 'DELETE');
   check('a deleted note is gone', !(await call('bob', '/api/notes')).data.notes['C:/Desktop/a.txt']);
 
+  // Desktop and app settings are kept per account too, so they follow you to another device
+  const state = (u, body) => call(u, '/api/state', 'PUT', body);
+  check('settings save to your account', (await state('bob', { set: { 'sk:theme': 'white', sk_win_notepad: '{"x":1}' } })).status === 200);
+  check('your settings come back on any device', (await call('bob', '/api/state')).data.state?.['sk:theme'] === 'white');
+  check("others don't get your settings", !(await call('alice', '/api/state')).data.state?.['sk:theme']);
+  check('only Sanktuary settings are kept', (await state('bob', { set: { __proto__x: '1' } })).status === 400);
+  await state('bob', { del: ['sk_win_notepad'] });
+  check('a removed setting is gone', !('sk_win_notepad' in (await call('bob', '/api/state')).data.state));
+
   // Clear in the notification tray empties your own log, not anyone else's
   for (const u of ['bob', 'carol']) {
     mkdirSync(join(dir, 'data', 'notifications'), { recursive: true });

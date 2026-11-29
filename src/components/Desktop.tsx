@@ -5,6 +5,7 @@ import { useApi, useMe } from '../utils/api';
 import { useAuth } from '@clerk/react';
 import { startLive } from '../utils/live';
 import { dialog } from '../utils/dialog';
+import { attachAccountState } from '../utils/accountState';
 import LeadOffer from './LeadOffer';
 
 type Cell = [col: number, row: number];
@@ -305,6 +306,8 @@ export const Desktop: React.FC = () => {
     if (me) startLive();
   }, [me]);
   const api = useApi();
+  // Theme, window places, icon layout, tabs and views follow the signed-in person to every device
+  useEffect(() => (me ? attachAccountState(api) : undefined), [me?.username]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Notes (.txt files) are kept in each person's account, so the ones they made on another device show up here
     if (!me) return vfs.detachAccount();
@@ -336,7 +339,7 @@ export const Desktop: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [marquee, setMarquee] = useState<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null);
 
-  // Icons sit in grid cells, one icon per cell. Each person's arrangement is kept in this browser (per user).
+  // Icons sit in grid cells, one icon per cell. Each person's arrangement is kept per user (and in their account).
   const layoutKey = `sk_desktop_${me?.username || 'guest'}`;
   const [cells, setCells] = useState<Record<string, Cell>>({});
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight, ...safeInsets() });
@@ -505,11 +508,16 @@ export const Desktop: React.FC = () => {
   };
 
   useEffect(() => {
-    try {
-      setCells(JSON.parse(localStorage.getItem(layoutKey) || '{}'));
-    } catch {
-      setCells({});
-    }
+    const load = () => {
+      try {
+        setCells(JSON.parse(localStorage.getItem(layoutKey) || '{}'));
+      } catch {
+        setCells({});
+      }
+    };
+    load();
+    window.addEventListener('sk-state', load); // the account's saved layout arrived
+    return () => window.removeEventListener('sk-state', load);
   }, [layoutKey]);
 
   useEffect(() => {
