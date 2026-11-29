@@ -15,6 +15,7 @@ import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, st
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { pipeline } from 'node:stream/promises';
 import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { verifyToken } from '@clerk/backend';
@@ -10042,15 +10043,20 @@ const OVERLAP = 2; // heard twice where windows meet, so a word on the line isn'
 
 /** Every word heard, with its time: window by window, a window that loops heard again more loosely, and dropped
  * if it still loops. */
-async function hear(pcm) {
+async function hear(pcm, vocal) {
   const model = process.env.SK_FAKE_WORDS ? fakeListener() : await listener();
   const rate = 16000;
   const total = pcm.length / rate;
+  const loudness = (a) => Math.sqrt(a.reduce((n, x) => n + x * x, 0) / Math.max(a.length, 1));
+  const overall = loudness(pcm);
   const heard = [];
   let dropped = 0;
   for (let at = 0; at < total; at += WINDOW) {
     const end = Math.min(total, at + WINDOW + OVERLAP);
     const part = pcm.subarray(Math.floor(at * rate), Math.floor(end * rate));
+    // with the vocal on its own, a stretch with next to no voice is an instrumental: nothing to hear (Whisper
+    // would make words up there)
+    if (vocal && loudness(part) < overall * 0.1) continue;
     const listen = async (loose) => {
       fakeAt = at;
       const out = await model(part, {
@@ -10078,6 +10084,140 @@ async function hear(pcm) {
   return { heard, dropped };
 }
 
+/** A stretch of a song or clip as raw samples (interleaved when stereo). */
+function decode(song, at, duration, rate, channels, fromClip) {
+  return new Promise((done, bad) => {
+    const ff = spawn(
+      ffmpegPath,
+      [
+        '-nostdin',
+        '-v',
+        'error',
+        '-protocol_whitelist',
+        'file',
+        '-ss',
+        String(at),
+        '-t',
+        String(duration),
+        '-f',
+        song.fmt,
+        '-i',
+        song.abs,
+      ].concat(['-vn', '-ac', String(channels), '-ar', String(rate), '-f', 'f32le', 'pipe:1']),
+      { windowsHide: true },
+    );
+    const parts = [];
+    ff.stdout.on('data', (d) => parts.push(d));
+    ff.on('error', bad);
+    ff.on('close', (c) => {
+      if (c) return bad(new Error(fromClip ? "Couldn't read the clip's sound (does it have any?)" : "Couldn't read the song"));
+      const buf = Buffer.concat(parts);
+      done(new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length - (buf.length % 4))));
+    });
+  });
+}
+
+// ── Vocal splitter: the singing pulled out of the beat (Spleeter, run on this PC, nothing leaves the server)
+// before the listener hears it. Off with SK_SPLITTER=off; SK_SPLITTER_DIR is a folder with vocals.onnx and
+// accompaniment.onnx to use instead of the downloaded ones.
+const SPLITTER_URL = 'https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/';
+let splitterLoad = null;
+let splitterFailed = 0; // when it last failed to start, so every press doesn't try the download again
+
+async function splitterFiles() {
+  if (process.env.SK_SPLITTER_DIR)
+    return {
+      vocals: join(process.env.SK_SPLITTER_DIR, 'vocals.onnx'),
+      accompaniment: join(process.env.SK_SPLITTER_DIR, 'accompaniment.onnx'),
+    };
+  const dir = join(DATA, 'models', 'spleeter-2stems-fp16');
+  await mkdir(dir, { recursive: true });
+  const files = {};
+  for (const stem of ['vocals', 'accompaniment']) {
+    const path = (files[stem] = join(dir, `${stem}.fp16.onnx`));
+    if (existsSync(path)) continue;
+    console.log(`Vocal splitter: downloading ${stem}.fp16.onnx (about 19 MB)`);
+    const res = await fetch(SPLITTER_URL + `${stem}.fp16.onnx`, { signal: AbortSignal.timeout(10 * 60e3) });
+    if (!res.ok) throw new Error(`download failed (${res.status})`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(path + '.part'));
+    await rename(path + '.part', path);
+  }
+  return files;
+}
+
+/** The splitter's thread, started the first time; null when it's off or won't start (then the full mix is heard). */
+function splitter() {
+  if (process.env.SK_SPLITTER === 'off' || (process.env.SK_FAKE_WORDS && !process.env.SK_SPLITTER_DIR)) return null;
+  if (!splitterLoad && Date.now() - splitterFailed > 10 * 60e3)
+    splitterLoad = splitterFiles()
+      .then(
+        (files) =>
+          new Promise((ready, bad) => {
+            const worker = new Worker(new URL('./splitter-worker.mjs', import.meta.url), { workerData: files });
+            worker.once('message', () => ready(worker)); // its first message: the model is loaded
+            worker.on('error', (e) => {
+              console.error('Vocal splitter stopped:', e.message);
+              splitterLoad = null;
+              bad(e);
+            });
+            worker.unref();
+          }),
+      )
+      .then((w) => (console.log('Vocal splitter: ready'), w))
+      .catch((e) => {
+        console.error(`Vocal splitter unavailable (${e.message}), listening to the full mix`);
+        splitterLoad = null;
+        splitterFailed = Date.now();
+        return null;
+      });
+  return splitterLoad;
+}
+
+let splitSeq = 0;
+function splitVocal(worker, left, right) {
+  const id = ++splitSeq;
+  return new Promise((ok, bad) => {
+    const gone = () => bad(new Error('the splitter stopped'));
+    const on = (m) => {
+      if (m.id !== id) return;
+      worker.off('message', on).off('exit', gone);
+      if (m.error) bad(new Error(m.error));
+      else ok(m.vocal);
+    };
+    worker.on('message', on).once('exit', gone);
+    worker.postMessage({ id, left, right }, [left.buffer, right.buffer]);
+  });
+}
+
+/** What the listener hears, as 16 kHz mono: the vocal alone when the splitter runs (kept in the cache, so the
+ * next press on the same stretch skips the split), else the full mix. */
+async function soundFor(song, at, duration, fromClip) {
+  const worker = await splitter();
+  if (worker) {
+    const s = await stat(song.abs);
+    const key = createHash('sha1').update(`${song.abs}|${s.size}|${s.mtimeMs}|vocal|${at}|${duration}`).digest('hex');
+    const out = join(await cacheDir(), key + '.vocal');
+    const kept = await readFile(out).catch(() => null);
+    if (kept) return { pcm: new Float32Array(kept.buffer.slice(kept.byteOffset, kept.byteOffset + kept.length)), vocal: true };
+    try {
+      const both = await decode(song, at, duration, 44100, 2, fromClip);
+      const left = new Float32Array(both.length >> 1);
+      const right = new Float32Array(both.length >> 1);
+      for (let i = 0; i < left.length; i++) [left[i], right[i]] = [both[2 * i], both[2 * i + 1]];
+      const began = Date.now();
+      const pcm = await splitVocal(worker, left, right);
+      console.log(`Vocal splitter: ${Math.round(duration)} s split in ${((Date.now() - began) / 1000).toFixed(1)} s`);
+      await mkdir(dirname(out), { recursive: true });
+      await writeFile(out, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+      return { pcm, vocal: true };
+    } catch (e) {
+      if (/Couldn't read/.test(e.message)) throw e;
+      console.error(`Vocal splitter: couldn't split (${e.message}), listening to the full mix`);
+    }
+  }
+  return { pcm: await decode(song, at, duration, 16000, 1, fromClip), vocal: false };
+}
+
 async function songWords(file, input) {
   // the added song, or else the clip's own sound (someone talking or singing on camera)
   const fromClip = !input.song;
@@ -10095,48 +10235,11 @@ async function songWords(file, input) {
     .filter((w) => w && w !== '/')
     .slice(0, 2000);
   const job = wordsQueue.then(async () => {
-    // the part under the edit, as 16 kHz mono samples: what the model listens to
-    const pcm = await new Promise((done, bad) => {
-      const ff = spawn(
-        ffmpegPath,
-        [
-          '-nostdin',
-          '-v',
-          'error',
-          '-protocol_whitelist',
-          'file',
-          '-ss',
-          String(songAt),
-          '-t',
-          String(duration),
-          '-f',
-          song.fmt,
-          '-i',
-          song.abs,
-          '-vn',
-          '-ac',
-          '1',
-          '-ar',
-          '16000',
-          '-f',
-          'f32le',
-          'pipe:1',
-        ],
-        { windowsHide: true },
-      );
-      const parts = [];
-      ff.stdout.on('data', (d) => parts.push(d));
-      ff.on('error', bad);
-      ff.on('close', (c) => {
-        const buf = Buffer.concat(parts);
-        if (c) return bad(new Error(fromClip ? "Couldn't read the clip's sound (does it have any?)" : "Couldn't read the song"));
-        done(new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 4)));
-      });
-    });
-    return hear(new Float32Array(pcm));
+    const { pcm, vocal } = await soundFor(song, songAt, duration, fromClip);
+    return { ...(await hear(pcm, vocal)), vocal };
   });
   wordsQueue = job.catch(() => {});
-  const { heard: all, dropped } = await job;
+  const { heard: all, dropped, vocal } = await job;
   const heard = all.filter((h) => h.t >= 0 && h.t <= duration);
   if (!heard.length)
     fail(
@@ -10151,7 +10254,7 @@ async function songWords(file, input) {
       422,
       `The words heard don't match the lyrics. Check the ${fromClip ? 'clip' : 'song'} part, or clear the lyrics to write down what is said.`,
     );
-  return { heard, times, dropped };
+  return { heard, times, dropped, vocal };
 }
 
 const videoJobs = new Map(); // id -> job (until the server restarts)

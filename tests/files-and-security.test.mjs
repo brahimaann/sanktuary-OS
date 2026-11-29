@@ -233,6 +233,8 @@ const env = {
     // a long song's second stretch, where the listener gets stuck on one line
     ...Array.from({ length: 60 }, (_, i) => ({ w: i % 2 ? 'going' : 'keep', t: 20.5 + i * 0.3 })),
   ]),
+  // the real vocal splitter code, with a stand-in model that hands the whole sound back as the "vocal"
+  SK_SPLITTER_DIR: fileURLToPath(new URL('fixtures/splitter', import.meta.url)),
 };
 const srv = spawn(process.execPath, [SERVER], { env });
 let srvOut = '';
@@ -3594,6 +3596,8 @@ ${thisYear}-03;Comma Song;0,456`,
   ]);
   spawnSync(ffmpegBin, ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=3', '-y', join(drive, 'team', 'beat.wav')]);
   spawnSync(ffmpegBin, ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=45', '-y', join(drive, 'team', 'long.wav')]);
+  // sung for 20 s, then an instrumental with no voice in it
+  spawnSync(ffmpegBin, ['-f', 'lavfi', '-i', 'aevalsrc=if(lt(t\\,20)\\,sin(1382*t)\\,0):d=45', '-y', join(drive, 'team', 'quiet.wav')]);
   // A clip the browser can't decode (an iPhone HEVC .mov) gets an H.264 MP4 preview copy for the editor
   spawnSync(ffmpegBin, [
     '-f',
@@ -3686,6 +3690,17 @@ ${thisYear}-03;Comma Song;0,456`,
     'a stretch where the listener loops on one line is left out, the rest kept',
     loop.status === 200 && JSON.parse(loop.text).heard.length === 5 && JSON.parse(loop.text).dropped === 1,
     loop.text.slice(0, 200),
+  );
+  check('the listener hears the vocal pulled out of the beat', JSON.parse(loop.text).vocal === true, loop.text.slice(0, 200));
+  const split = readdirSync(join(dir, 'cache'), { recursive: true }).filter((f) => String(f).endsWith('.vocal'));
+  check('the split vocal is kept for the next press', split.length >= 3, split.join());
+  const heardAgain = await call('bob', '/api/video/words', 'POST', { song: { space: 'up', path: 'long.wav' }, duration: 45 });
+  check('a second press on the same stretch hears the same', heardAgain.status === 200 && heardAgain.text === loop.text);
+  const quiet = await call('bob', '/api/video/words', 'POST', { song: { space: 'up', path: 'quiet.wav' }, duration: 45 });
+  check(
+    'a stretch with no voice is skipped, not heard (so no words are made up there)',
+    quiet.status === 200 && JSON.parse(quiet.text).heard.length === 5 && JSON.parse(quiet.text).dropped === 0,
+    quiet.text.slice(0, 200),
   );
   check('an unknown listening job is not found', (await call('bob', '/api/video/words/nope', 'GET')).status === 404);
   check(

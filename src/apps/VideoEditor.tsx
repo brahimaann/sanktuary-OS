@@ -494,7 +494,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       `Listening to ${song ? 'the song' : `the whole clip (${Math.round(len)} s)`} for the words. A long one takes a minute or two; the first time on the server can take a few minutes more...`,
     );
     try {
-      type Heard = { heard: { w: string; t: number }[]; times: number[] | null; dropped?: number };
+      type Heard = { heard: { w: string; t: number }[]; times: number[] | null; dropped?: number; vocal?: boolean };
       let r: Heard | { job: string; pending: true } = await api('/api/video/words', {
         method: 'POST',
         body: JSON.stringify({ song, songAt, clip, clipAt: start, duration: len, lyrics }),
@@ -523,7 +523,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         ? ` ${res.dropped} part${res.dropped === 1 ? '' : 's'} kept hearing the same line over and over, so ${res.dropped === 1 ? 'it was' : 'they were'} left out.`
         : '';
       setMsg(
-        `${out.length} line${out.length === 1 ? '' : 's'} timed by ear${res.times ? ' to your lyrics' : ''}.${gaps} Play it back and fix any line's times, or tap instead.`,
+        `${out.length} line${out.length === 1 ? '' : 's'} timed by ear${res.vocal ? ' (vocal pulled out of the beat)' : ''}${res.times ? ' to your lyrics' : ''}.${gaps} Play it back and fix any line's times, or tap instead.`,
       );
     } catch (e) {
       setMsg((e as Error).message);
