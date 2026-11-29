@@ -411,11 +411,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
 
   // Lyrics: one caption per line, spread evenly over the clip
   const spread = () => {
-    const lines = lyrics
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .slice(0, 80);
+    const lines = lyricLines;
     if (!lines.length) return;
     const each = duration / lines.length;
     setCaps(
@@ -434,11 +430,21 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   // Tap timing: the edit plays and every tap (the button, T or Enter) marks when the next word is sung, or the
   // next line for the line styles. The lyrics become captions with those times.
   const [tap, setTap] = useState<null | { byWord: boolean; times: number[] }>(null);
+  // A long line is split after about 6 words, evenly (11 words: 6 + 5), so a caption doesn't cover the screen; a
+  // line with your own "/" breaks is kept as you wrote it
   const lyricLines = lyrics
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => lyricWords(l).length)
-    .slice(0, 80);
+    .flatMap((l) => {
+      const w = l.split(/\s+/);
+      if (w.includes('/') || w.length <= 7) return [l];
+      const parts = Math.ceil(w.length / 6);
+      return Array.from({ length: parts }, (_, i) =>
+        w.slice(Math.round((i * w.length) / parts), Math.round(((i + 1) * w.length) / parts)).join(' '),
+      );
+    })
+    .slice(0, 160);
   const tapUnits = tap ? (tap.byWord ? lyricLines.flatMap(lyricWords) : lyricLines.map((l) => l.replace(/\s+\/(?=\s|$)/g, ''))) : [];
   const startTap = () => {
     const byWord = WORD_STYLES.includes(capStyle);
@@ -488,7 +494,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   // Auto timing: the server listens to the song under the edit (or, with no song, the clip's own sound). With lyrics pasted, they get the times; without,
   // what it heard becomes the lyrics (a new line at each pause or every seven words).
   const [hearing, setHearing] = useState(false);
-  const autoTime = async () => {
+  const autoTime = async (lyricsOnly = false) => {
     if (!song && !clip) return;
     // With no song it captions the whole clip from the start point (the edit grows to fit, up to 3 minutes)
     const len = !song && clipLength ? Math.max(duration, Math.min(180, Math.round((clipLength - start) * 10) / 10)) : duration;
@@ -504,13 +510,16 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         dropped?: number;
         vocal?: boolean;
         aligned?: boolean;
+        lyricsOnly?: boolean;
       };
-      let r: Heard | { job: string; pending: true } = await api('/api/video/words', {
+      let r: Heard | { job: string; pending: true; stage?: string } = await api('/api/video/words', {
         method: 'POST',
-        body: JSON.stringify({ song, songAt, clip, clipAt: start, duration: len, lyrics }),
+        // the lyrics as lines (long ones split), so the words line up with the captions made from them
+        body: JSON.stringify({ song, songAt, clip, clipAt: start, duration: len, lyrics: lyricLines.join('\n'), lyricsOnly }),
       });
-      // a long listen comes back as a job: check on it until it's done
+      // a long listen comes back as a job: check on it until it's done, showing what it's doing
       for (let i = 0; 'pending' in r && i < 600; i++) {
+        if (r.stage) setMsg(`${r.stage}...`);
         await new Promise((ok) => setTimeout(ok, 2000));
         r = await api(`/api/video/words/${r.job}`);
       }
@@ -532,8 +541,16 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       const gaps = res.dropped
         ? ` ${res.dropped} part${res.dropped === 1 ? '' : 's'} kept hearing the same line over and over, so ${res.dropped === 1 ? 'it was' : 'they were'} left out.`
         : '';
+      const how = res.lyricsOnly
+        ? 'from your lyrics alone, laid on the vocal letter by letter'
+        : `by ear${res.vocal ? ' (vocal pulled out of the beat)' : ''}${res.times && res.aligned ? ', then your lyrics laid on it letter by letter' : ''}`;
+      // the letter-by-letter pass didn't agree with what was heard: say so, it's only the rough timing
+      const rough =
+        res.times && !res.aligned
+          ? ' ROUGH TIMING: your lyrics could not be laid letter by letter, so they follow what was heard. Try "Lyrics only".'
+          : '';
       setMsg(
-        `${out.length} line${out.length === 1 ? '' : 's'} timed by ear${res.vocal ? ' (vocal pulled out of the beat)' : ''}${res.times ? (res.aligned ? ', then your lyrics laid on it letter by letter' : ' to your lyrics') : ''}.${gaps} Play it back and fix any line's times, or tap instead.`,
+        `${out.length} line${out.length === 1 ? '' : 's'} timed ${how}.${rough}${gaps} Play it back and fix any line's times, or tap instead.`,
       );
     } catch (e) {
       setMsg((e as Error).message);
@@ -1241,10 +1258,20 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
                   <button
                     style={button}
                     disabled={(!song && !clip) || hearing}
-                    onClick={autoTime}
+                    onClick={() => autoTime()}
                     title="The server listens to the song (or the clip itself when there is no song) and times every word. Paste the lyrics first for your spelling, or leave them empty to write down what it hears"
                   >
                     {hearing ? 'Listening...' : 'Auto timing'}
+                  </button>
+                )}
+                {!tap && (
+                  <button
+                    style={button}
+                    disabled={(!song && !clip) || hearing || !lyrics.trim()}
+                    onClick={() => autoTime(true)}
+                    title="Lay your pasted lyrics straight on the vocal, letter by letter, without listening first (no check against what's heard). For when Auto timing gives rough timing"
+                  >
+                    Lyrics only
                   </button>
                 )}
                 {!tap && (
