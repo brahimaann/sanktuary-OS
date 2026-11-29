@@ -8,14 +8,13 @@
 // drive-watch.ps1 writes data/status.json (drives + letters, PC, Docker, Tailscale) every minute.
 import http from 'node:http';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { fork, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { Worker } from 'node:worker_threads';
 import { pipeline } from 'node:stream/promises';
 import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { verifyToken } from '@clerk/backend';
@@ -10314,14 +10313,19 @@ function splitter() {
       .then(
         (files) =>
           new Promise((ready, bad) => {
-            const worker = new Worker(new URL('./splitter-worker.mjs', import.meta.url), { workerData: files });
-            worker.once('message', () => ready(worker)); // its first message: the model is loaded
-            worker.on('error', (e) => {
-              console.error('Vocal splitter stopped:', e.message);
-              splitterLoad = null;
-              bad(e);
+            const worker = fork(fileURLToPath(new URL('./splitter-worker.mjs', import.meta.url)), [files.vocals, files.accompaniment], {
+              serialization: 'advanced', // the samples go across as typed arrays, not JSON
+              windowsHide: true,
             });
+            worker.once('message', () => ready(worker)); // its first message: the model is loaded
+            worker.on('exit', (code) => {
+              if (splitterLoad && code) console.error(`Vocal splitter stopped (exit ${code})`);
+              splitterLoad = null;
+              bad(new Error(`the splitter stopped (exit ${code})`));
+            });
+            worker.on('error', (e) => console.error('Vocal splitter:', e.message));
             worker.unref();
+            worker.channel?.unref();
           }),
       )
       .then((w) => (console.log('Vocal splitter: ready'), w))
@@ -10346,7 +10350,7 @@ function splitVocal(worker, left, right) {
       else ok(m.vocal);
     };
     worker.on('message', on).once('exit', gone);
-    worker.postMessage({ id, left, right }, [left.buffer, right.buffer]);
+    worker.send({ id, left, right });
   });
 }
 
