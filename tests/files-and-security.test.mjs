@@ -230,6 +230,8 @@ const env = {
     { w: 'sleep', t: 0.8 },
     { w: 'on', t: 1.1 },
     { w: 'laughing.', t: 1.4 },
+    // a long song's second stretch, where the listener gets stuck on one line
+    ...Array.from({ length: 60 }, (_, i) => ({ w: i % 2 ? 'going' : 'keep', t: 20.5 + i * 0.3 })),
   ]),
 };
 const srv = spawn(process.execPath, [SERVER], { env });
@@ -3591,6 +3593,7 @@ ${thisYear}-03;Comma Song;0,456`,
     join(drive, 'team', 'clip.mp4'),
   ]);
   spawnSync(ffmpegBin, ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=3', '-y', join(drive, 'team', 'beat.wav')]);
+  spawnSync(ffmpegBin, ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=45', '-y', join(drive, 'team', 'long.wav')]);
   // A clip the browser can't decode (an iPhone HEVC .mov) gets an H.264 MP4 preview copy for the editor
   spawnSync(ffmpegBin, [
     '-f',
@@ -3677,6 +3680,12 @@ ${thisYear}-03;Comma Song;0,456`,
     "with no song, the clip's own words are heard",
     spoken.status === 200 && JSON.parse(spoken.text).heard.length === 5 && JSON.parse(spoken.text).times === null,
     spoken.text,
+  );
+  const loop = await call('bob', '/api/video/words', 'POST', { song: { space: 'up', path: 'long.wav' }, duration: 45 });
+  check(
+    'a stretch where the listener loops on one line is left out, the rest kept',
+    loop.status === 200 && JSON.parse(loop.text).heard.length === 5 && JSON.parse(loop.text).dropped === 1,
+    loop.text.slice(0, 200),
   );
   check('an unknown listening job is not found', (await call('bob', '/api/video/words/nope', 'GET')).status === 404);
   check(

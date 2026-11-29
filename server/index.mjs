@@ -16,7 +16,7 @@ import { basename, dirname, extname, join, normalize, relative, resolve, sep } f
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { verifyToken } from '@clerk/backend';
 import sharp from 'sharp';
 import webpush from 'web-push';
@@ -9977,8 +9977,8 @@ function alignLyrics(lyrics, heard, duration) {
   return times.map((t) => Math.round(t * 100) / 100);
 }
 
-async function hear(pcm) {
-  if (process.env.SK_FAKE_WORDS) return JSON.parse(process.env.SK_FAKE_WORDS); // the tests' stand-in for the model
+/** The speech model, loading it the first time (or after a stalled load); a 503 while it isn't ready. */
+async function listener() {
   if (asr && asrSince && Date.now() - asrSince > 10 * 60e3) {
     console.error('Lyric listener: the load stalled for 10 minutes, starting it over');
     asr = null;
@@ -10017,14 +10017,65 @@ async function hear(pcm) {
   const model = await Promise.race([asr.catch(() => null), new Promise((r) => setTimeout(r, 20e3, null))]);
   if (!model)
     fail(503, asrError || 'The lyric listener is getting ready (the first time it downloads its model, a few minutes). Try again shortly.');
-  const out = await model(pcm, {
-    return_timestamps: 'word',
-    chunk_length_s: 30,
-    stride_length_s: 5,
-    language: WHISPER_LANGUAGE,
-    task: 'transcribe',
-  });
-  return (out.chunks || []).filter((c) => c.text.trim()).map((c) => ({ w: c.text.trim(), t: c.timestamp[0] ?? 0 }));
+  return model;
+}
+
+// The tests' stand-in for the model: SK_FAKE_WORDS is [{ w, t }] over the whole audio; each window gets the words inside it
+let fakeAt = 0;
+const fakeListener = () => (pcm) => {
+  const len = pcm.length / 16000;
+  const words = JSON.parse(process.env.SK_FAKE_WORDS).filter((h) => h.t >= fakeAt && h.t < fakeAt + len);
+  return { chunks: words.map((h) => ({ text: ' ' + h.w, timestamp: [h.t - fakeAt, h.t - fakeAt + 0.2] })) };
+};
+
+/** Whisper stuck in a loop: the same short phrase over and over (text that zips far smaller than speech does, as
+ * OpenAI's check, set higher so a chorus sung four times
+ * in a row is kept), or more words a second than anyone sings. */
+function looped(words, seconds) {
+  if (words.length < 8) return false;
+  const text = words.map((h) => h.w.toLowerCase()).join(' ');
+  return text.length / deflateRawSync(Buffer.from(text)).length > 4 || words.length / Math.max(seconds, 1) > 6;
+}
+
+const WINDOW = 20; // seconds heard at a time: a loop can't run on for long
+const OVERLAP = 2; // heard twice where windows meet, so a word on the line isn't cut in half
+
+/** Every word heard, with its time: window by window, a window that loops heard again more loosely, and dropped
+ * if it still loops. */
+async function hear(pcm) {
+  const model = process.env.SK_FAKE_WORDS ? fakeListener() : await listener();
+  const rate = 16000;
+  const total = pcm.length / rate;
+  const heard = [];
+  let dropped = 0;
+  for (let at = 0; at < total; at += WINDOW) {
+    const end = Math.min(total, at + WINDOW + OVERLAP);
+    const part = pcm.subarray(Math.floor(at * rate), Math.floor(end * rate));
+    const listen = async (loose) => {
+      fakeAt = at;
+      const out = await model(part, {
+        return_timestamps: 'word',
+        language: WHISPER_LANGUAGE,
+        task: 'transcribe',
+        ...(loose ? { do_sample: true, temperature: 0.5, top_k: 20 } : {}),
+      });
+      return (out.chunks || [])
+        .filter((c) => c.text.trim())
+        .map((c) => ({ w: c.text.trim(), t: Math.round((at + (c.timestamp[0] ?? 0)) * 100) / 100 }))
+        .filter((h) => h.t >= at && (h.t < at + WINDOW || end >= total) && h.t <= end); // the overlap belongs to the next window
+    };
+    let words = await listen(false);
+    if (looped(words, end - at)) {
+      words = await listen(true);
+      if (looped(words, end - at)) {
+        console.error(`Lyric listener: ${at}-${Math.round(end)} s kept looping, left out`);
+        words = [];
+        dropped++;
+      }
+    }
+    heard.push(...words);
+  }
+  return { heard, dropped };
 }
 
 async function songWords(file, input) {
@@ -10085,15 +10136,22 @@ async function songWords(file, input) {
     return hear(new Float32Array(pcm));
   });
   wordsQueue = job.catch(() => {});
-  const heard = (await job).filter((h) => h.t >= 0 && h.t <= duration);
-  if (!heard.length) fail(422, `No words heard in that part of the ${fromClip ? 'clip' : 'song'}. Tap the timing instead.`);
+  const { heard: all, dropped } = await job;
+  const heard = all.filter((h) => h.t >= 0 && h.t <= duration);
+  if (!heard.length)
+    fail(
+      422,
+      dropped
+        ? `It kept hearing the same line over and over (the beat throws it off), so nothing was kept. Tap the timing instead.`
+        : `No words heard in that part of the ${fromClip ? 'clip' : 'song'}. Tap the timing instead.`,
+    );
   const times = lyrics.length ? alignLyrics(lyrics, heard, duration) : null;
   if (lyrics.length && !times)
     fail(
       422,
       `The words heard don't match the lyrics. Check the ${fromClip ? 'clip' : 'song'} part, or clear the lyrics to write down what is said.`,
     );
-  return { heard, times };
+  return { heard, times, dropped };
 }
 
 const videoJobs = new Map(); // id -> job (until the server restarts)
