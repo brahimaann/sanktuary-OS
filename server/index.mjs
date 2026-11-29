@@ -11,7 +11,7 @@ import os from 'node:os';
 import { fork, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -9945,6 +9945,19 @@ let asr = null; // the model, loading or loaded (downloaded once into data/model
 let asrError = '';
 let asrSince = 0; // when the current load started, so a load that stalls (a dropped download) is started over
 let wordsQueue = Promise.resolve();
+// What the job being worked on is doing right now, for the editor's status line ("Downloading the letter model: 40%")
+let wordsNow = null;
+const stage = (text) => wordsNow && (wordsNow.stage = text);
+/** A model download's progress callback for transformers.js: the bytes of every file it fetches, as one percentage. */
+function downloading(what) {
+  const files = new Map();
+  return (p) => {
+    if (p.status !== 'progress' || !p.total) return;
+    files.set(p.file, [p.loaded, p.total]);
+    const [got, all] = [...files.values()].reduce(([a, b], [x, y]) => [a + x, b + y], [0, 0]);
+    stage(`Downloading the ${what} (first time only): ${Math.floor((100 * got) / all)}%`);
+  };
+}
 // small hears lyrics far better than base (fewer wrong words, tighter word times); base is the fallback if small won't load
 const WHISPER = process.env.SK_WHISPER_MODEL || 'onnx-community/whisper-small_timestamped';
 const WHISPER_FALLBACK = 'onnx-community/whisper-base_timestamped';
@@ -9993,10 +10006,10 @@ async function listener() {
     const load = import('@huggingface/transformers')
       .then(({ pipeline, env }) => {
         env.cacheDir = join(DATA, 'models');
-        return pipeline('automatic-speech-recognition', WHISPER).catch((e) => {
+        return pipeline('automatic-speech-recognition', WHISPER, { progress_callback: downloading('lyric listener') }).catch((e) => {
           if (WHISPER === WHISPER_FALLBACK) throw e;
           console.error(`Lyric listener: ${WHISPER} failed to load (${e.message}), using ${WHISPER_FALLBACK}`);
-          return pipeline('automatic-speech-recognition', WHISPER_FALLBACK);
+          return pipeline('automatic-speech-recognition', WHISPER_FALLBACK, { progress_callback: downloading('lyric listener') });
         });
       })
       .then((m) => {
@@ -10104,7 +10117,10 @@ async function hear(pcm, vocal, limit = () => 4) {
 // ── Lining up pasted lyrics with the sound (forced alignment): a letter-by-letter speech model (wav2vec2, run on
 // this PC) scores every letter at every 20 ms, and the lyrics are laid along that in order. It can't invent or
 // skip words, and lands each word within about a tenth of a second. Whisper still finds which lines are sung.
-const ALIGN_MODEL = process.env.SK_ALIGN_MODEL || 'Xenova/wav2vec2-base-960h';
+// MMS-300m forced aligner (Meta, trained for exactly this; CC-BY-NC-4.0, non-commercial), 8-bit (about 340 MB);
+// the smaller wav2vec2-base (read audiobooks) if it won't load
+const ALIGN_MODEL = process.env.SK_ALIGN_MODEL || 'onnx-community/mms-300m-1130-forced-aligner-ONNX';
+const ALIGN_FALLBACK = 'Xenova/wav2vec2-base-960h';
 let alignLoad = null;
 let alignFailed = 0;
 
@@ -10117,10 +10133,21 @@ function aligner() {
     alignLoad = import('@huggingface/transformers')
       .then(async ({ AutoModelForCTC, AutoTokenizer, Tensor, env }) => {
         env.cacheDir = join(DATA, 'models');
-        const [model, tokenizer] = await Promise.all([
-          AutoModelForCTC.from_pretrained(ALIGN_MODEL),
-          AutoTokenizer.from_pretrained(ALIGN_MODEL),
-        ]);
+        const load = (name, dtype) =>
+          Promise.all([
+            AutoModelForCTC.from_pretrained(name, { dtype, progress_callback: downloading('letter model') }),
+            AutoTokenizer.from_pretrained(name),
+          ]);
+        const [model, tokenizer] = await load(ALIGN_MODEL, process.env.SK_ALIGN_DTYPE || 'q8')
+          .catch((e) => {
+            console.error(`Lyric aligner: ${ALIGN_MODEL} 8-bit failed to load (${e.message}), trying full size`);
+            return load(ALIGN_MODEL, 'fp32');
+          })
+          .catch((e) => {
+            if (ALIGN_MODEL === ALIGN_FALLBACK) throw e;
+            console.error(`Lyric aligner: ${ALIGN_MODEL} failed to load (${e.message}), using ${ALIGN_FALLBACK}`);
+            return load(ALIGN_FALLBACK, 'fp32');
+          });
         const v = tokenizer.get_vocab();
         const vocab = v instanceof Map ? v : new Map(Object.entries(v));
         console.log('Lyric aligner: ready');
@@ -10193,13 +10220,14 @@ const fakeAligner = () => ({
  * by the most likely path, blanks allowed between any two letters. The path may start at any word and end after
  * any word (a clip holds only part of a song's lyrics); words it doesn't reach are null. Null if it can't fit. */
 function ctcAlign({ logp, T, V }, words, vocab) {
-  const blank = vocab.get('<pad>') ?? 0;
-  const gap = vocab.get('|');
+  const blank = vocab.get('<blank>') ?? vocab.get('<pad>') ?? 0; // MMS has both; its blank is <blank>
+  const gap = vocab.get('|'); // wav2vec2's word gap (MMS has none)
+  const lower = vocab.has('a'); // MMS spells in lowercase, wav2vec2 in capitals
   const tokens = [];
   const wordAt = []; // index in tokens of each word's first letter, or -1 for a word with no letters
   const wordEnd = [];
   words.forEach((w, i) => {
-    const letters = [...w.toUpperCase()].map((c) => vocab.get(c)).filter((id) => id !== undefined);
+    const letters = [...(lower ? w.toLowerCase() : w.toUpperCase())].map((c) => vocab.get(c)).filter((id) => id !== undefined);
     if (i && gap !== undefined && letters.length && tokens.length) tokens.push(gap);
     wordAt.push(letters.length ? tokens.length : -1);
     tokens.push(...letters);
@@ -10254,6 +10282,7 @@ async function tighten(lyrics, lined, heard, pcm) {
   const sung = out.map((t, i) => (t === null ? -1 : i)).filter((i) => i >= 0);
   if (!sung.length) return null;
   for (let i = sung[0] + 1; i < sung[sung.length - 1]; i++) out[i] ??= out[i - 1]; // a word with no letters, like "&"
+  if (!heard) return out; // lyrics only: no listener to check against
   // a check against the listener: most words it heard should have the same word placed near them. (A chorus sung
   // several times can land on any of its copies in the lyrics; the words are the same either way.)
   const placed = sung.map((i) => ({ w: plainWord(lyrics[i]), t: out[i] }));
@@ -10318,6 +10347,7 @@ async function splitterFiles() {
     const path = (files[stem] = join(dir, `${stem}.fp16.onnx`));
     if (existsSync(path)) continue;
     console.log(`Vocal splitter: downloading ${stem}.fp16.onnx (about 19 MB)`);
+    stage('Downloading the vocal splitter (first time only, about 38 MB)');
     const res = await fetch(SPLITTER_URL + `${stem}.fp16.onnx`, { signal: AbortSignal.timeout(10 * 60e3) });
     if (!res.ok) throw new Error(`download failed (${res.status})`);
     await pipeline(Readable.fromWeb(res.body), createWriteStream(path + '.part'));
@@ -10375,27 +10405,85 @@ function splitVocal(worker, left, right) {
   });
 }
 
-/** What the listener hears, as 16 kHz mono: the vocal alone when the splitter runs (kept in the cache, so the
- * next press on the same stretch skips the split), else the full mix. */
+/** A file's fingerprint from its size and its first and last megabyte: the same song keeps it when it's moved,
+ * renamed or copied, without reading a whole video. */
+async function fingerprint(abs) {
+  const f = await open(abs, 'r');
+  try {
+    const { size } = await f.stat();
+    const buf = Buffer.alloc(Math.min(size, 2 ** 20));
+    const hash = createHash('sha1').update(String(size));
+    await f.read(buf, 0, buf.length, 0);
+    hash.update(buf);
+    await f.read(buf, 0, buf.length, Math.max(0, size - buf.length));
+    return hash.update(buf).digest('hex');
+  } finally {
+    await f.close();
+  }
+}
+
+const WHOLE_MAX = 15 * 60; // seconds: a file longer than this is split a stretch at a time instead
+const SPLIT_PIECE = 60; // seconds decoded and split at a time
+
+/** The whole file's vocal (16 kHz mono, raw samples) in the cache, split once per song: moving "Clip from" or the
+ * edit's length only reads a different part of it. Null for a file too long to split whole. */
+async function wholeVocal(worker, song, fromClip) {
+  const out = join(await cacheDir(), (await fingerprint(song.abs)) + '.vocal');
+  if (existsSync(out)) return out;
+  await mkdir(dirname(out), { recursive: true });
+  const part = `${out}.${process.pid}.part`;
+  await writeFile(part, '');
+  const began = Date.now();
+  try {
+    for (let at = 0; ; at += SPLIT_PIECE) {
+      if (at >= WHOLE_MAX) return null;
+      stage(`Pulling the vocal out of the beat (once per song): ${Math.floor(at / 60)} min done`);
+      const both = await decode(song, at, SPLIT_PIECE, 44100, 2, fromClip);
+      const n = both.length >> 1;
+      if (!n) break;
+      const left = new Float32Array(n);
+      const right = new Float32Array(n);
+      for (let i = 0; i < n; i++) [left[i], right[i]] = [both[2 * i], both[2 * i + 1]];
+      const full = n >= SPLIT_PIECE * 44100;
+      // every piece but the last is exactly a minute long, so a time in the file lands on the same sample
+      const vocal = await splitVocal(worker, left, right);
+      const exact = new Float32Array(full ? SPLIT_PIECE * 16000 : Math.round((n * 16000) / 44100));
+      exact.set(vocal.subarray(0, exact.length));
+      await appendFile(part, Buffer.from(exact.buffer));
+      if (!full) break;
+    }
+    await rename(part, out);
+    console.log(`Vocal splitter: ${basename(song.abs)} split in ${((Date.now() - began) / 1000).toFixed(1)} s`);
+    return out;
+  } finally {
+    await rm(part, { force: true });
+  }
+}
+
+/** What the listener hears, as 16 kHz mono: the vocal alone when the splitter runs (split once per song and kept),
+ * else the full mix. */
 async function soundFor(song, at, duration, fromClip) {
   const worker = await splitter();
   if (worker) {
-    const s = await stat(song.abs);
-    const key = createHash('sha1').update(`${song.abs}|${s.size}|${s.mtimeMs}|vocal|${at}|${duration}`).digest('hex');
-    const out = join(await cacheDir(), key + '.vocal');
-    const kept = await readFile(out).catch(() => null);
-    if (kept) return { pcm: new Float32Array(kept.buffer.slice(kept.byteOffset, kept.byteOffset + kept.length)), vocal: true };
     try {
+      const whole = await wholeVocal(worker, song, fromClip);
+      if (whole) {
+        const f = await open(whole, 'r');
+        try {
+          const buf = Buffer.alloc(Math.round(duration * 16000) * 4);
+          const { bytesRead } = await f.read(buf, 0, buf.length, Math.round(at * 16000) * 4);
+          return { pcm: new Float32Array(buf.buffer, buf.byteOffset, bytesRead >> 2), vocal: true };
+        } finally {
+          await f.close();
+        }
+      }
+      // too long to split whole: just this stretch
+      stage('Pulling the vocal out of the beat');
       const both = await decode(song, at, duration, 44100, 2, fromClip);
       const left = new Float32Array(both.length >> 1);
       const right = new Float32Array(both.length >> 1);
       for (let i = 0; i < left.length; i++) [left[i], right[i]] = [both[2 * i], both[2 * i + 1]];
-      const began = Date.now();
-      const pcm = await splitVocal(worker, left, right);
-      console.log(`Vocal splitter: ${Math.round(duration)} s split in ${((Date.now() - began) / 1000).toFixed(1)} s`);
-      await mkdir(dirname(out), { recursive: true });
-      await writeFile(out, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-      return { pcm, vocal: true };
+      return { pcm: await splitVocal(worker, left, right), vocal: true };
     } catch (e) {
       if (/Couldn't read/.test(e.message)) throw e;
       console.error(`Vocal splitter: couldn't split (${e.message}), listening to the full mix`);
@@ -10423,8 +10511,18 @@ async function songWords(file, input) {
     .split(/\s+/)
     .filter((w) => w && w !== '/')
     .slice(0, 2000);
+  const lyricsOnly = !!input.lyricsOnly && lyrics.length > 0;
   const job = wordsQueue.then(async () => {
+    wordsNow = input.job || null;
     const { pcm, vocal } = await soundFor(song, songAt, duration, fromClip);
+    if (lyricsOnly) {
+      // straight onto the sound, letter by letter: no listening, so no check against what was heard
+      stage('Lining your lyrics up with the vocal');
+      const times = await tighten(lyrics, null, null, pcm);
+      if (!times) fail(422, "Couldn't line the lyrics up with the sound. Check the song part, or tap the timing.");
+      return { heard: [], times, aligned: true, lyricsOnly: true, dropped: 0, vocal };
+    }
+    stage('Listening for the words');
     const { heard: all, dropped } = await hear(pcm, vocal, lyrics.length ? loopLimit(lyrics) : undefined);
     const heard = all.filter((h) => h.t >= 0 && h.t <= duration);
     if (!heard.length)
@@ -10436,6 +10534,7 @@ async function songWords(file, input) {
       );
     if (!lyrics.length) return { heard, times: null, dropped, vocal };
     const lined = alignLyrics(lyrics, heard, duration);
+    stage('Lining your lyrics up with the vocal');
     const tight = await tighten(lyrics, lined, heard, pcm).catch((e) => {
       console.error(`Lyric aligner: couldn't line them up (${e.message}), using the listener's times`);
       return null;
@@ -10447,16 +10546,17 @@ async function songWords(file, input) {
       );
     return { heard, times: tight || lined.times, aligned: !!tight, dropped, vocal };
   });
-  wordsQueue = job.catch(() => {});
-  return job;
+  const done = job.finally(() => (wordsNow = null));
+  wordsQueue = done.catch(() => {});
+  return done;
 }
 
 const videoJobs = new Map(); // id -> job (until the server restarts)
 // Listening to a whole video can outlast a web request (Cloudflare gives up at 100 s), so it runs as a job the editor checks on
 const wordsJobs = new Map(); // id -> { by, at, done, result?, status?, error? }
-const pendingWords = (res, id) => {
+const pendingWords = (res, job) => {
   res.writeHead(202, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-  res.end(JSON.stringify({ job: id, pending: true }));
+  res.end(JSON.stringify({ job: job.id, pending: true, stage: job.stage || 'Waiting for the one before it to finish' }));
 };
 let videoQueue = Promise.resolve();
 
@@ -10475,7 +10575,7 @@ async function videoApi(req, res, url) {
   if (req.method === 'GET' && what === 'words') {
     const job = wordsJobs.get(url.pathname.split('/')[4] || '');
     if (!job || job.by !== user.username) fail(404, 'No such listening job');
-    if (!job.done) return pendingWords(res, job.id);
+    if (!job.done) return pendingWords(res, job);
     if (job.error) fail(job.status, job.error);
     return json(res, job.result);
   }
@@ -10502,13 +10602,13 @@ async function videoApi(req, res, url) {
     for (const [id, j] of wordsJobs) if (Date.now() - j.at > 3.6e6) wordsJobs.delete(id); // an hour to collect a result
     const job = { id: randomUUID(), by: user.username, at: Date.now(), done: false };
     wordsJobs.set(job.id, job);
-    const run = songWords(file, input).then(
+    const run = songWords(file, { ...input, job }).then(
       (r) => Object.assign(job, { done: true, result: r }),
       (e) => Object.assign(job, { done: true, status: e.status || 500, error: e.status ? e.message : "Couldn't listen to it" }),
     );
     // short ones answer straight away; long ones answer with the job to check on
     await Promise.race([run, new Promise((r) => setTimeout(r, 25e3))]);
-    if (!job.done) return pendingWords(res, job.id);
+    if (!job.done) return pendingWords(res, job);
     if (job.error) fail(job.status, job.error);
     return json(res, job.result);
   }

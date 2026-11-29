@@ -3725,7 +3725,27 @@ ${thisYear}-03;Comma Song;0,456`,
   );
   check('the listener hears the vocal pulled out of the beat', JSON.parse(loop.text).vocal === true, loop.text.slice(0, 200));
   const split = readdirSync(join(dir, 'cache'), { recursive: true }).filter((f) => String(f).endsWith('.vocal'));
-  check('the split vocal is kept for the next press', split.length >= 3, split.join());
+  check('the split vocal is kept for the next press, one per song (beat, clip, long)', split.length === 3, split.join());
+  const shifted = await call('bob', '/api/video/words', 'POST', { song: { space: 'up', path: 'long.wav' }, songAt: 10, duration: 20 });
+  const splitAfter = readdirSync(join(dir, 'cache'), { recursive: true }).filter((f) => String(f).endsWith('.vocal'));
+  check(
+    'moving the start reads the same split vocal, not a new split',
+    shifted.status === 200 && splitAfter.length === split.length && JSON.parse(shifted.text).vocal === true,
+    shifted.text.slice(0, 200),
+  );
+  // Lyrics only: laid straight on the sound, no listening and no check against it
+  const only = await call('bob', '/api/video/words', 'POST', {
+    song: { space: 'up', path: 'beat.wav' },
+    duration: 2,
+    lyrics: 'I just sleep on laughing',
+    lyricsOnly: true,
+  });
+  const onlyRes = JSON.parse(only.text);
+  check(
+    'lyrics only lays the lyrics on the sound without listening',
+    only.status === 200 && onlyRes.lyricsOnly === true && onlyRes.heard.length === 0 && Math.abs(onlyRes.times[0] - 0.25) <= 0.02,
+    only.text.slice(0, 200),
+  );
   const heardAgain = await call('bob', '/api/video/words', 'POST', { song: { space: 'up', path: 'long.wav' }, duration: 45 });
   check('a second press on the same stretch hears the same', heardAgain.status === 200 && heardAgain.text === loop.text);
   const quiet = await call('bob', '/api/video/words', 'POST', { song: { space: 'up', path: 'quiet.wav' }, duration: 45 });
