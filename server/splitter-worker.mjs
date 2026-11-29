@@ -1,12 +1,17 @@
-// The vocal splitter (Spleeter, run on this PC through sherpa-onnx) in its own thread: splitting a song takes
-// seconds of CPU, and the server keeps answering everyone else meanwhile.
-// In: { vocals, accompaniment } as workerData, then { id, left, right } (44.1 kHz). Out: { id, vocal } (16 kHz mono) or { id, error }.
+// The vocal splitter (Spleeter, run on this PC through sherpa-onnx) in its own process: splitting a song takes
+// seconds of CPU, and the server keeps answering everyone else meanwhile. A process, not a thread: sherpa-onnx
+// brings its own onnxruntime.dll, and on Windows two in one process clash with the lyric listener's ("The operating
+// system cannot run %1").
+// Args: the vocals and accompaniment model paths. In: { id, left, right } (44.1 kHz). Out: { id, vocal } (16 kHz mono) or { id, error }.
 import { createRequire } from 'node:module';
-import { parentPort, workerData } from 'node:worker_threads';
+
+const [vocals, accompaniment] = process.argv.slice(2);
+const parentPort = { postMessage: (m) => process.send(m), on: (e, f) => process.on(e, f) };
+process.on('disconnect', () => process.exit()); // the server stopped: so does this
 
 const sherpa = createRequire(import.meta.url)('sherpa-onnx-node');
 const splitter = new sherpa.OfflineSourceSeparation({
-  model: { spleeter: { vocals: workerData.vocals, accompaniment: workerData.accompaniment }, numThreads: 2 },
+  model: { spleeter: { vocals, accompaniment }, numThreads: 2 },
 });
 const RATE = 44100;
 const PIECE = 30 * RATE; // split 30 s at a time, so a long video doesn't need gigabytes
@@ -34,7 +39,7 @@ parentPort.on('message', ({ id, left, right }) => {
       vocal.set(p, o);
       o += p.length;
     }
-    parentPort.postMessage({ id, vocal }, [vocal.buffer]);
+    parentPort.postMessage({ id, vocal });
   } catch (e) {
     parentPort.postMessage({ id, error: String(e?.message || e) });
   }
