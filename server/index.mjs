@@ -10552,6 +10552,47 @@ async function songWords(file, input) {
 }
 
 const videoJobs = new Map(); // id -> job (until the server restarts)
+// Rendering on the graphics card (NVIDIA, Intel or AMD) when this PC has one ffmpeg can use: several times faster
+// than the processor. Tried once with a tiny test video; SK_VIDEO_ENCODER=libx264 keeps it on the processor.
+const HW = Symbol('hw decode');
+const ENCODERS = {
+  h264_nvenc: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-pix_fmt', 'yuv420p'],
+  h264_qsv: ['-c:v', 'h264_qsv', '-preset', 'faster', '-global_quality', '21', '-pix_fmt', 'nv12'],
+  h264_amf: ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '20', '-qp_p', '22', '-pix_fmt', 'yuv420p'],
+  libx264: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'],
+};
+let encoderPick = null;
+const videoEncoder = () =>
+  (encoderPick ??= (async () => {
+    const want = process.env.SK_VIDEO_ENCODER;
+    for (const enc of want && ENCODERS[want] ? [want] : Object.keys(ENCODERS)) {
+      if (enc === 'libx264') break;
+      const args = [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=s=640x360:d=0.5',
+        ...ENCODERS[enc],
+        '-f',
+        'null',
+        '-',
+      ];
+      const ok = await new Promise((done) => {
+        const ff = spawn(ffmpegPath, args, { windowsHide: true, stdio: 'ignore' });
+        const timer = setTimeout(() => ff.kill(), 15_000);
+        ff.on('error', () => done(false));
+        ff.on('close', (c) => (clearTimeout(timer), done(c === 0)));
+      });
+      if (ok) {
+        console.log(`video render: using ${enc}`);
+        return enc;
+      }
+    }
+    return 'libx264';
+  })());
 // Listening to a whole video can outlast a web request (Cloudflare gives up at 100 s), so it runs as a job the editor checks on
 const wordsJobs = new Map(); // id -> { by, at, done, result?, status?, error? }
 const pendingWords = (res, job) => {
@@ -10766,7 +10807,8 @@ async function videoApi(req, res, url) {
         await writeFile(join(tmp, 'captions.txt'), list.join('\n'));
       }
       const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats', '-protocol_whitelist', 'file'];
-      for (const g of pieces) args.push('-ss', String(g.from), '-t', String(g.len), '-f', g.src.fmt, '-i', g.src.abs);
+      // HW: where the graphics card may decode the clip (a phone's 4K HEVC is most of the work)
+      for (const g of pieces) args.push(HW, '-ss', String(g.from), '-t', String(g.len), '-f', g.src.fmt, '-i', g.src.abs);
       if (song) args.push('-ss', String(songAt), '-t', String(duration), '-f', song.fmt, '-i', song.abs);
       if (captions.length) args.push('-f', 'concat', '-i', join(tmp, 'captions.txt'));
       const songIn = pieces.length;
@@ -10785,7 +10827,7 @@ async function videoApi(req, res, url) {
       // each piece fills the frame the same way and is cut to its exact length, then they play one after another
       const graph = pieces.map(
         (g, i) =>
-          `[${i}:v]${fitChain.replace(/\[d([AB])\]/g, `[d$1${i}]`)},setsar=1,fps=30,trim=duration=${g.len},setpts=PTS-STARTPTS[p${i}]`,
+          `[${i}:v]fps=30,${fitChain.replace(/\[d([AB])\]/g, `[d$1${i}]`)},setsar=1,trim=duration=${g.len},setpts=PTS-STARTPTS[p${i}]`,
       );
       graph.push(`${pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${pieces.length}:v=1:a=0,${look}[v0]`);
       if (captions.length) graph.push(`[v0][${capsIn}:v]overlay=0:0:eof_action=pass[v1]`);
@@ -10794,24 +10836,35 @@ async function videoApi(req, res, url) {
       if (song) args.push('-map', `${songIn}:a:0`);
       else if (pieces.length === 1) args.push('-map', '0:a:0?');
       args.push('-af', `afade=t=out:st=${Math.max(0, duration - 1)}:d=1`);
-      args.push('-t', String(duration), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '192k');
-      args.push('-movflags', '+faststart', '-f', 'mp4', '-y', part);
-      const code = await new Promise((done) => {
-        const ff = spawn(ffmpegPath, args, { windowsHide: true });
-        const timer = setTimeout(() => ff.kill(), 15 * 60_000);
-        let err = '';
-        ff.stderr.on('data', (d) => (err = (err + d).slice(-400)));
-        ff.stdout.on('data', (d) => {
-          const us = Number(String(d).match(/out_time_us=(\d+)/)?.[1]);
-          if (us) job.pct = Math.min(99, Math.floor(us / 1e4 / duration));
+      args.push('-t', String(duration), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', '-y', part);
+      const run = (enc) =>
+        new Promise((done) => {
+          const full = [...args.slice(0, -1), ...ENCODERS[enc], args[args.length - 1]].flatMap((a) =>
+            a !== HW ? [a] : enc === 'libx264' ? [] : ['-hwaccel', 'auto'],
+          );
+          const ff = spawn(ffmpegPath, full, { windowsHide: true });
+          const timer = setTimeout(() => ff.kill(), 15 * 60_000);
+          let err = '';
+          ff.stderr.on('data', (d) => (err = (err + d).slice(-400)));
+          ff.stdout.on('data', (d) => {
+            const us = Number(String(d).match(/out_time_us=(\d+)/)?.[1]);
+            if (us) job.pct = Math.min(99, Math.floor(us / 1e4 / duration));
+          });
+          ff.on('error', () => done(-1));
+          ff.on('close', (c) => {
+            clearTimeout(timer);
+            if (c) job.error = err.trim().split('\n').pop()?.slice(0, 200) || null;
+            done(c);
+          });
         });
-        ff.on('error', () => done(-1));
-        ff.on('close', (c) => {
-          clearTimeout(timer);
-          if (c) job.error = err.trim().split('\n').pop()?.slice(0, 200) || null;
-          done(c);
-        });
-      });
+      // the graphics card first when this PC has one that works; anything wrong with it, the processor does it
+      const enc = await videoEncoder();
+      let code = await run(enc);
+      if (code !== 0 && enc !== 'libx264') {
+        console.error(`video render: ${enc} failed (${job.error}), redoing it on the processor`);
+        Object.assign(job, { pct: 0, error: null });
+        code = await run('libx264');
+      }
       if (code !== 0) throw new Error(job.error || "The render didn't finish");
       await rename(part, join(out.abs, name));
       forgetSizes();
