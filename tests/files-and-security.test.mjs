@@ -3763,6 +3763,38 @@ ${thisYear}-03;Comma Song;0,456`,
     'lyric timing reads only songs you can see',
     (await call('carol', '/api/video/words', 'POST', { song: { space: 'up', path: 'beat.wav' }, duration: 2 })).status >= 403,
   );
+  check(
+    'a caption picture of just the words, with where it goes, is accepted',
+    (await renderJob('bob', { captions: [{ start: 0, end: 1, png: PNG1, x: 500, y: 900 }] })).status === 202,
+  );
+  check(
+    'a caption picture that would go off the frame is refused',
+    (await renderJob('bob', { captions: [{ start: 0, end: 1, png: PNG1, x: 1080, y: 900 }] })).status === 400,
+  );
+  // Many pictures: sent first in a few requests, then the render names the upload
+  const capsUp = 'caps-test-0001';
+  const capsSent = await call('bob', `/api/video/captions?upload=${capsUp}`, 'POST', { pngs: [PNG1, PNG1] });
+  check('caption pictures can be sent ahead', capsSent.status === 200 && JSON.parse(capsSent.text).count === 2, capsSent.text);
+  check(
+    "someone else can't use your caption upload",
+    (await call('carol', `/api/video/captions?upload=${capsUp}`, 'POST', { pngs: [PNG1] })).status === 403,
+  );
+  check(
+    'a render can use the pictures sent ahead',
+    (
+      await renderJob('bob', {
+        upload: capsUp,
+        captions: [
+          { start: 0, end: 1, n: 0, x: 500, y: 900 },
+          { start: 1, end: 2, n: 1, x: 500, y: 900 },
+        ],
+      })
+    ).status === 202,
+  );
+  check(
+    'an upload is used once',
+    (await renderJob('bob', { upload: capsUp, captions: [{ start: 0, end: 1, n: 0, x: 0, y: 0 }] })).status === 400,
+  );
   check('a render starts', (await renderJob('bob')).status === 202);
   let renderStatus;
   for (let i = 0; i < 300; i++) {
@@ -3770,6 +3802,12 @@ ${thisYear}-03;Comma Song;0,456`,
     if (!['Waiting', 'Rendering'].includes(renderStatus?.status)) break;
     await new Promise((r) => setTimeout(r, 200));
   }
+  const allRenders = JSON.parse((await call('bob', '/api/video')).text);
+  check(
+    'renders with word-only caption pictures (sent inline or ahead) finish too',
+    allRenders.length >= 3 && allRenders.every((j) => j.status === 'Done'),
+    JSON.stringify(allRenders.map((j) => [j.status, j.error])),
+  );
   const renderedFile = join(drive, 'team', 'drill edit.mp4');
   const renderInfo = existsSync(renderedFile) ? spawnSync(ffmpegBin, ['-hide_banner', '-i', renderedFile]).stderr.toString() : '';
   check(
