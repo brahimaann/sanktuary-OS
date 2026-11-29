@@ -368,9 +368,11 @@ button:disabled {
 }
 .sk-s-says {
   position: absolute;
-  left: 4px;
-  bottom: 34px;
+  /* above the taskbar, however tall the phone's home-indicator space makes it */
+  left: max(4px, env(safe-area-inset-left));
+  bottom: calc(100% + 12px);
   max-width: min(300px, calc(100vw - 16px));
+  z-index: 1;
   padding: 5px 8px;
   background: #fff;
   color: #000;

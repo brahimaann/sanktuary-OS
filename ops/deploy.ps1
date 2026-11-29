@@ -80,6 +80,8 @@ function Move-Folder($from, $to) {
 }
 function StopServer {
   Stop-ScheduledTask -TaskName 'Sanktuary OS server'
+  # server\start.cmd starts the server again whenever it stops: end that loop first, then the server
+  Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object CommandLine -like '*server\start.cmd*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*server\index.mjs*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Start-Sleep 1
 }

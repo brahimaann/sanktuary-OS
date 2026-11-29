@@ -105,7 +105,20 @@ const VISITOR_MENU: MenuItem[] = [
 
 export const Taskbar: React.FC = () => {
   const { isSignedIn } = useAuth();
-  const { windows, startMenuOpen, setStartMenuOpen, openWindow, focusWindow, minimizeWindow } = useWindowManager();
+  const { windows, startMenuOpen, setStartMenuOpen, openWindow, focusWindow, minimizeWindow, closeWindow } = useWindowManager();
+  // Phones: one button for the open windows, opening a list of them with their full names
+  const [switcher, setSwitcher] = useState<DOMRect | null>(null);
+  const switchRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!switcher) return;
+    const close = (e: PointerEvent) => !switchRef.current?.contains(e.target as Node) && setSwitcher(null);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [switcher]);
+  useEffect(() => {
+    if (!windows.length) setSwitcher(null);
+  }, [windows.length]);
+  const current = windows.filter((w) => !w.isMinimized).sort((a, b) => b.zIndex - a.zIndex)[0];
 
   const [timeStr, setTimeStr] = useState('');
   // The S's mood and what it's saying (sayS in utils/dialog). Each event restarts its animation.
@@ -241,6 +254,48 @@ export const Taskbar: React.FC = () => {
         ))}
       </div>
 
+      {/* Phones: the window on top, and how many are open; a tap lists them all */}
+      <div className="tasks-phone" ref={switchRef}>
+        {windows.length > 0 && (
+          <button
+            className={`task-switch ${switcher ? 'inset-deep' : ''}`}
+            aria-expanded={!!switcher}
+            aria-label={`Open windows (${windows.length})`}
+            onClick={(e) => setSwitcher(switcher ? null : e.currentTarget.getBoundingClientRect())}
+          >
+            {current?.icon && <img src={current.icon} alt="" className="w-4 h-4 image-render-pixelated flex-shrink-0" />}
+            <span className="truncate">{current ? current.title : 'Desktop'}</span>
+            <span className="task-count">{windows.length}</span>
+          </button>
+        )}
+        {switcher && (
+          <div
+            role="menu"
+            className="sk-menu sk-switcher"
+            style={{ position: 'absolute', left: 4, top: 'auto', bottom: 'calc(100% + 4px)', maxHeight: switcher.top - 12 }}
+          >
+            <div className="sk-menu-head">Open windows</div>
+            {[...windows].reverse().map((w) => (
+              <div key={w.id} className={`sk-switch-row ${w.id === current?.id ? 'on' : ''}`}>
+                <button role="menuitem" onClick={() => (focusWindow(w.id), setSwitcher(null))}>
+                  {w.icon ? <img src={w.icon} alt="" className="w-4 h-4 image-render-pixelated flex-shrink-0" /> : <span className="w-4" />}
+                  <span className="truncate">{w.title}</span>
+                </button>
+                <button aria-label={`Close ${w.title}`} title="Close" onClick={() => closeWindow(w.id)}>
+                  ×
+                </button>
+              </div>
+            ))}
+            <button
+              className="sk-switch-desk"
+              onClick={() => (windows.forEach((w) => !w.isMinimized && minimizeWindow(w.id)), setSwitcher(null))}
+            >
+              Show the desktop
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="taskbar-divider h-5 w-[2px] mx-1 border-l border-gray-600 border-r border-white" />
 
       {/* Tray */}
@@ -267,7 +322,7 @@ export const Taskbar: React.FC = () => {
             <img src="/images/icons/mail-16x16.png?v=2" alt="" className="w-4 h-4 image-render-pixelated" />
           </button>
         )}
-        <img src="/images/icons/speaker-16x16.png?v=2" alt="Volume" className="w-4 h-4 mr-2 image-render-pixelated" />
+        <img src="/images/icons/speaker-16x16.png?v=2" alt="Volume" className="tray-speaker w-4 h-4 mr-2 image-render-pixelated" />
         <span
           className="taskbar-time cursor-pointer select-none px-1 hover:bg-black hover:text-white"
           onClick={() => setCalendarOpen(!calendarOpen)}

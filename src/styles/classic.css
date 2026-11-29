@@ -486,6 +486,8 @@
   height: calc(100% - 30px - env(safe-area-inset-bottom));
 }
 .crt-wrapper .taskbar {
+  /* over the windows (layout.css's z-index 2 put it, its menus and the S's hello under them) */
+  z-index: 99999;
   height: calc(30px + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   /* A little in from the sides where the bottom corners curve (only when there's a home indicator) */
@@ -513,4 +515,158 @@
 html[data-theme='dark'] .sk-boot,
 html[data-theme='dark'] .crt-wrapper {
   background: #fff;
+}
+
+/* ── The open windows on a phone: one button (the window on top + how many are open) instead of a row of
+   buttons too narrow to read. A tap lists them all by name; × closes one. ── */
+.tasks-phone {
+  display: none;
+}
+@media (max-width: 640px) {
+  .taskbar .tasks,
+  .taskbar .tray-speaker {
+    display: none;
+  }
+  .tasks-phone {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+  }
+  .taskbar .task-switch {
+    flex: 1;
+    min-width: 0;
+    max-width: 220px;
+    height: 24px;
+    gap: 5px;
+    padding: 0 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #000;
+  }
+  .task-count {
+    margin-left: auto;
+    min-width: 18px;
+    padding: 0 4px;
+    background: #000;
+    color: #fff;
+    text-align: center;
+    line-height: 16px;
+  }
+}
+.sk-switcher {
+  min-width: min(280px, calc(100vw - 8px));
+}
+.sk-switch-row {
+  display: flex;
+  align-items: stretch;
+}
+.sk-switch-row.on {
+  font-weight: 700;
+  outline: 2px solid #000;
+  outline-offset: -2px;
+}
+.sk-switch-row > button,
+.sk-switcher > .sk-switch-desk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-image: none;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.sk-switch-row > button:first-child {
+  flex: 1;
+}
+.sk-switch-row > button:last-child {
+  width: 40px;
+  justify-content: center;
+  font-size: 18px;
+}
+.sk-switcher > .sk-switch-desk {
+  border-top: 1px solid #000;
+  margin-top: 2px;
+}
+.sk-switch-row > button:active,
+.sk-switcher > .sk-switch-desk:active {
+  background: var(--sk-signal);
+}
+
+/* ── Editors on a phone ── */
+/* Sliders: a thumb a finger can find (the 11 px one was a mouse target) */
+@media (pointer: coarse) {
+  html input[type='range'] {
+    height: 32px;
+  }
+  html input[type='range']::-webkit-slider-thumb {
+    width: 22px;
+    height: 28px;
+    margin-top: -13px;
+  }
+  html input[type='range']::-moz-range-thumb {
+    width: 22px;
+    height: 28px;
+  }
+}
+/* Editor toolbars (.sk-bar: Darkroom, moodboards) are one row you swipe sideways instead of two or three rows.
+   Darkroom Photos is laid out like the Video editor: that swipeable row of actions on top, the photo, then the
+   chosen group's tools with rows of choices you swipe sideways, and the groups as a tab bar at the bottom */
+@media (max-width: 640px) {
+  .sk-bar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .sk-bar > * {
+    flex: 0 0 auto !important;
+  }
+  .dr-compare {
+    display: none !important; /* press and hold the photo instead */
+  }
+  .dr-dock {
+    max-height: 46% !important;
+    min-height: 0 !important;
+  }
+  .dr-groups {
+    order: 3;
+    padding: 0 !important;
+    gap: 0 !important;
+    border-top: 2px solid #000;
+    border-bottom: 0 !important;
+    background: #fff !important;
+  }
+  .dr-groups > button {
+    flex: 1 0 auto;
+    min-height: 44px;
+    top: 0 !important;
+    border: 0 !important;
+    border-right: 1px solid #000 !important;
+    font-size: 12px !important;
+  }
+  .dr-groups > button.on {
+    background: #000 !important;
+    color: #fff !important;
+  }
+  .dr-groups > button:last-child {
+    border-right: 0 !important;
+  }
+  .dr-chips,
+  .dr-controls div[style*='flex-wrap: wrap']:has(> button:nth-child(4)) {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .dr-chips > *,
+  .dr-controls div[style*='flex-wrap: wrap']:has(> button:nth-child(4)) > * {
+    flex: 0 0 auto;
+  }
 }

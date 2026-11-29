@@ -3379,6 +3379,12 @@ ${thisYear}-03;Comma Song;0,456`,
     (await exp('bob', { destinationType: 'originalFolder', subfolder: 'Exports/Web', filenameTemplate: '{original_filename}_web' }))
       .status === 200,
   );
+  // The editor saves every few seconds while you work: that's one line in the activity feed, not one per save
+  for (let i = 0; i < 3; i++) await raw('bob', 'save_metadata_and_update_thumbnail', { path: 'sk://ed/pic.png', adjustments: {} });
+  const photoEdits = JSON.parse((await call('bob', '/api/activity')).text).filter(
+    (e) => e.action === 'edited the photo' && e.path === 'pic.png',
+  );
+  check('saving a photo edit again and again is one activity line', photoEdits.length === 1);
   const st = JSON.parse((await call('alice', '/api/raw/status')).text);
   check('status says who is editing', st.busyBy === 'bob' && st.installed === false);
   check('editor page explains when not installed', /isn't installed/.test(await (await fetch(B + '/apps/rapidraw/')).text()));
