@@ -3815,6 +3815,40 @@ ${thisYear}-03;Comma Song;0,456`,
     renderStatus?.status === 'Done' && /1080x1920/.test(renderInfo) && /Audio: aac/.test(renderInfo),
     renderStatus?.error || renderInfo.slice(-300),
   );
+  // An edit of a project's clip lands in the project's Edits folder and becomes that clip's edit on its footage
+  const promo = JSON.parse(
+    (
+      await call('bob', '/api/tracks/release', 'POST', {
+        title: 'Promo',
+        kind: 'Single',
+        folder: { space: 'up', path: 'Promo' },
+        setup: true,
+      })
+    ).text,
+  );
+  await call('bob', `/api/tracks/release/${promo.id}`, 'PATCH', {
+    content: [{ id: 'shotclip', kind: 'Clip', title: 'clip', status: 'Shot', file: { space: 'up', path: 'clip.mp4' }, due: null }],
+  });
+  const packRender = await renderJob('bob', {
+    name: 'pack edit',
+    out: { space: 'up', dir: 'Promo', folder: 'Edits' },
+    from: { space: 'up', path: 'clip.mp4' },
+  });
+  for (let i = 0; i < 300; i++) {
+    const j = JSON.parse((await call('bob', '/api/video')).text).find((x) => x.id === JSON.parse(packRender.text).id);
+    if (!['Waiting', 'Rendering'].includes(j?.status)) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const packShot = JSON.parse((await call('bob', '/api/tracks')).text)
+    .releases.find((r) => r.id === promo.id)
+    ?.content?.find((c) => c.id === 'shotclip');
+  check(
+    "a project clip's render goes in its Edits folder and becomes the clip's edit",
+    existsSync(join(drive, 'team', 'Promo', 'Edits', 'pack edit.mp4')) &&
+      packShot?.status === 'Edited' &&
+      packShot?.edit?.path === 'Promo/Edits/pack edit.mp4',
+    JSON.stringify(packShot),
+  );
   // Beat cuts: pieces of clips, one after another, that add up to the length
   check(
     "cuts that don't add up to the length are refused",

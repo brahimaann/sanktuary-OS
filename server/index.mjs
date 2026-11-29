@@ -1943,6 +1943,36 @@ const dateOrNull = (v) => (v === null || v === '' ? null : /^\d{4}-\d{2}-\d{2}$/
 // Shot content (clips, reels, videos, photos) for a song or a whole project, each with where it's at and its file in a space
 const CONTENT_KINDS = ['Clip', 'Video', 'Visualizer', 'BTS', 'Photos', 'Other']; // 'Reel' is folded into Video
 const CONTENT_STEPS = ['To shoot', 'Shot', 'Edited', 'Approved', 'Posted']; // Approved: a project owner's OK
+/** A finished render inside a project's folder, made from one of its clips: the clip's footage item takes it as its
+ * edit (and moves up to Edited); with no item for the clip, it becomes new Edited footage, like the app files it. */
+async function attachRender(space, path, from) {
+  const db = await loadTracks();
+  const r = Object.values(db.releases).find((x) => x.folder?.space === space && path.startsWith(x.folder.path + '/'));
+  if (!r) return;
+  const songs = Object.values(db.tracks).filter((t) => t.release === r.id);
+  const file = { space, path };
+  const item = [r, ...songs]
+    .flatMap((o) => o.content || [])
+    .find((c) => !c.edit && c.file?.space === from.space && c.file?.path === from.path);
+  if (item) {
+    item.edit = file;
+    if (CONTENT_STEPS.indexOf(item.status) < CONTENT_STEPS.indexOf('Edited')) item.status = 'Edited';
+  } else {
+    const owner = songs.length === 1 ? songs[0] : r; // footage lives on the song when there's just one
+    (owner.content ||= []).push({
+      id: randomUUID().slice(0, 8),
+      kind: 'Video',
+      title: basename(path, extname(path)).slice(0, 120),
+      status: 'Edited',
+      file,
+      edit: file,
+      link: '',
+      okBy: null,
+      due: null,
+    });
+  }
+  saveTracks();
+}
 const cleanContent = (list) =>
   (Array.isArray(list) ? list : []).slice(0, 200).map((x) => ({
     id: /^[\w-]{1,20}$/.test(x?.id || '') ? x.id : randomUUID().slice(0, 8),
@@ -10753,6 +10783,7 @@ async function videoApi(req, res, url) {
       await setOwner(out.space, out.abs, user);
     }
   }
+  const from = input.from && !input.batch ? fileRef(input.from) : null; // the project clip this is an edit of
   const name = freeName(
     out.abs,
     `${safeName(
@@ -10870,6 +10901,8 @@ async function videoApi(req, res, url) {
       forgetSizes();
       await setOwner(out.space, join(out.abs, name), user);
       Object.assign(job, { status: 'Done', pct: 100 });
+      // an edit of a project's clip: it becomes that clip's edit on the project's footage (or new Edited footage)
+      if (from) await attachRender(out.space.id, job.path, from).catch(console.error);
       await notify(user.username, `Your video "${name}" is ready.`, { open: { space: out.space.id, dir: outDir, name } });
     } catch (e) {
       await rm(part, { force: true });

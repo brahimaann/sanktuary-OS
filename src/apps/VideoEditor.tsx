@@ -742,6 +742,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     out: { space: string; dir: string; folder?: string };
     batch?: string;
     say?: (text: string) => void;
+    from?: FileRef; // the project clip this is an edit of
   }) => {
     const pics = await captionPngs(o.caps, o.say);
     // the pictures go first, a few requests of up to about 30 MB each (one request can't carry a long lyric video's)
@@ -772,6 +773,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         out: o.out,
         name: o.name,
         batch: o.batch,
+        from: o.from,
       }),
     });
   };
@@ -779,16 +781,25 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     if (!clip) return;
     setMsg('Preparing captions...');
     try {
+      // a project's clip: the edit goes in the project's Edits folder and onto its footage as the clip's edit
+      const home = await projectOf(clip).catch(() => null);
       await renderOne({
         fit,
         look,
         caps,
         pieces,
         name,
-        out: { space: clip.space, dir: clip.path.split('/').slice(0, -1).join('/') },
+        out: home
+          ? { space: home.folder.space, dir: home.folder.path, folder: 'Edits' }
+          : { space: clip.space, dir: clip.path.split('/').slice(0, -1).join('/') },
         say: setMsg,
+        from: home ? clip : undefined,
       });
-      setMsg('Rendering on the server. You get a notification when it is ready (it goes next to the clip).');
+      setMsg(
+        home
+          ? `Rendering on the server. You get a notification when it is ready: it goes in ${home.title}'s Edits folder and shows as this clip's edit in the project.`
+          : 'Rendering on the server. You get a notification when it is ready (it goes next to the clip).',
+      );
       loadJobs();
     } catch (e) {
       setMsg((e as Error).message);
