@@ -2636,6 +2636,10 @@ async function autoScan(space, abs, by) {
 const AUTO_SCAN_MS = Number(process.env.AUTO_SCAN_MS || 3000);
 
 // ── /api/opportunities: grants, calls, gigs and jobs posted for the team — data/opportunities.json ──
+// Most Wanted asks live here too (wanted: true): a member posts something they need from the team (a 35mm shoot, a
+// mix check, a garment graphic, a 15-second reel) with a deadline and what they give back. One person claims it
+// (first come), hands in a file through Team Files, and the poster accepts it. Every accepted job counts on the
+// claimer's track record. What they give back is plain text (credit, a trade, a fee): nothing goes to the Ledger.
 // Any member posts one (link, deadline, amount, who it's for, what it asks for); everyone is told. Each member
 // marks their own status (interested / applying / applied / not for me) and sees who else is going for it.
 // Interested and applying members are reminded 7 days and 1 day before the deadline; deadlines show on the calendar.
@@ -2708,6 +2712,12 @@ async function opportunitiesApi(req, res, url) {
   const db = await loadOpps();
   const id = url.pathname.split('/')[3];
   const view = (o) => ({ ...o, mine: o.people[me] || null });
+  // Track record: accepted Most Wanted jobs per member (taken-down asks still count once they were accepted)
+  const record = () => {
+    const n = {};
+    for (const o of Object.values(db.items)) if (o.wanted && o.doneAt && o.claimedBy) n[o.claimedBy] = (n[o.claimedBy] || 0) + 1;
+    return n;
+  };
   const changed = () => {
     saveOpps();
     emit('opportunities', {}, () => true);
@@ -2726,7 +2736,7 @@ async function opportunitiesApi(req, res, url) {
       o.deadline = dateOrNull(input.deadline);
       o.reminded = {};
     }
-    if (input.kind !== undefined) o.kind = OPP_KINDS.includes(input.kind) ? input.kind : fail(400, 'Bad kind');
+    if (input.kind !== undefined && !o.wanted) o.kind = OPP_KINDS.includes(input.kind) ? input.kind : fail(400, 'Bad kind');
     if (input.fields !== undefined)
       o.fields = [...new Set((Array.isArray(input.fields) ? input.fields : []).filter((f) => OPP_FIELDS.includes(f)))];
   };
@@ -2738,6 +2748,7 @@ async function opportunitiesApi(req, res, url) {
         .map(view),
       fields: OPP_FIELDS,
       kinds: OPP_KINDS,
+      record: record(),
     });
 
   if (req.method === 'POST' && !id && url.searchParams.has('starter')) {
@@ -2783,12 +2794,16 @@ async function opportunitiesApi(req, res, url) {
       by: me,
       created: new Date().toISOString(),
     };
+    if (input.wanted === true)
+      Object.assign(o, { wanted: true, kind: 'Most Wanted', claimedBy: null, claimedAt: null, handIn: null, handInNote: '', doneAt: null });
     apply(o, input);
-    if (!o.title) fail(400, 'Give it a name');
+    if (!o.title) fail(400, o.wanted ? 'Say what you need' : 'Give it a name');
     db.items[o.id] = o;
     changed();
     // Tell the team (everyone but whoever posted it)
-    const text = `New ${o.kind.toLowerCase()}: ${o.title}${o.org ? ` (${o.org})` : ''}${o.deadline ? `, due ${o.deadline}` : ''}. Posted by ${me}.`;
+    const text = o.wanted
+      ? `Most Wanted: ${me} needs ${o.title}${o.deadline ? ` by ${o.deadline}` : ''}${o.amount ? ` (in return: ${o.amount})` : ''}. Claim it in Operations > Most Wanted.`
+      : `New ${o.kind.toLowerCase()}: ${o.title}${o.org ? ` (${o.org})` : ''}${o.deadline ? `, due ${o.deadline}` : ''}. Posted by ${me}.`;
     for (const u of await currentMembers()) if (u !== me) await notify(u, text, { opportunity: o.id });
     return json(res, view(o));
   }
@@ -2796,6 +2811,48 @@ async function opportunitiesApi(req, res, url) {
   const o = (own(db.items, id) && !db.items[id].archived && db.items[id]) || fail(404, 'No such opportunity');
   if (req.method === 'PATCH') {
     const input = await jsonBody(req);
+    const poster = o.by === me || user.admin;
+    if (o.wanted && ['claim', 'unclaim', 'handIn', 'accept', 'sendBack'].some((k) => input[k] !== undefined)) {
+      if (o.doneAt) fail(409, 'That job is finished');
+      if (input.claim) {
+        // First come, first served; you can't claim your own ask
+        if (o.by === me) fail(400, "That's your own ask");
+        if (o.claimedBy && o.claimedBy !== me) fail(409, `${o.claimedBy} already claimed it`);
+        if (!o.claimedBy) {
+          Object.assign(o, { claimedBy: me, claimedAt: new Date().toISOString(), reminded: {} });
+          await notify(o.by, `${me} claimed your Most Wanted ask: ${o.title}.`, { opportunity: o.id });
+        }
+      } else if (input.unclaim) {
+        if (o.claimedBy !== me && !poster) fail(403, 'Only whoever claimed it (or the poster) can open it again');
+        const was = o.claimedBy;
+        Object.assign(o, { claimedBy: null, claimedAt: null, handIn: null, handInNote: '' });
+        if (was && was !== me) await notify(was, `${me} opened "${o.title}" up again.`, { opportunity: o.id });
+        if (was === me && o.by !== me) await notify(o.by, `${me} let go of "${o.title}". It's open again.`, { opportunity: o.id });
+      } else if (input.handIn !== undefined) {
+        if (o.claimedBy !== me) fail(403, 'Claim it first, then hand in');
+        o.handIn = fileRef(input.handIn) || fail(400, 'Add the file you made');
+        o.handInNote = String(input.note ?? '')
+          .trim()
+          .slice(0, 1000);
+        await notify(o.by, `${me} handed in "${o.title}". Check it and accept it.`, { opportunity: o.id });
+      } else if (input.accept) {
+        if (!poster) fail(403, 'Only whoever posted it can accept the work');
+        if (!o.handIn) fail(400, 'Nothing has been handed in yet');
+        o.doneAt = new Date().toISOString();
+        await notify(o.claimedBy, `${me} accepted your work on "${o.title}". It's on your track record.`, { opportunity: o.id });
+      } else if (input.sendBack !== undefined) {
+        if (!poster) fail(403, 'Only whoever posted it can send it back');
+        if (!o.handIn) fail(400, 'Nothing has been handed in yet');
+        const why = String(input.sendBack || '')
+          .trim()
+          .slice(0, 1000);
+        Object.assign(o, { handIn: null, handInNote: '' });
+        await notify(o.claimedBy, `${me} sent "${o.title}" back${why ? `: ${why}` : '.'}`, { opportunity: o.id });
+      }
+      changed();
+      return json(res, view(o));
+    }
+    if (o.wanted && input.status !== undefined) fail(400, 'Claim a Most Wanted ask instead');
     // Anyone sets their own status; only whoever posted it (or an admin) edits the details
     if (input.status !== undefined) {
       if (input.status === null) delete o.people[me];
@@ -3058,19 +3115,28 @@ async function opportunityDeadlines() {
   const db = await loadOpps();
   const today = localDate();
   for (const o of Object.values(db.items)) {
-    if (o.archived || !o.deadline) continue;
+    if (o.archived || !o.deadline || o.doneAt) continue;
     const days = Math.round((Date.parse(o.deadline) - Date.parse(today)) / 864e5);
     const stage = days < 0 ? null : days <= 1 ? 'd1' : days <= 7 ? 'd7' : null;
     if (!stage) continue;
     o.reminded ??= {};
     const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
-    for (const [u, st] of Object.entries(o.people)) {
+    // A Most Wanted job: whoever claimed it, until they hand it in
+    const people = o.wanted ? (o.claimedBy && !o.handIn ? { [o.claimedBy]: 'claimed' } : {}) : o.people;
+    for (const [u, st] of Object.entries(people)) {
       const done = o.reminded[u];
-      if (!['interested', 'applying'].includes(st) || done === `${stage}:${o.deadline}` || (stage === 'd7' && done === `d1:${o.deadline}`))
+      if (
+        !['interested', 'applying', 'claimed'].includes(st) ||
+        done === `${stage}:${o.deadline}` ||
+        (stage === 'd7' && done === `d1:${o.deadline}`)
+      )
         continue;
       o.reminded[u] = `${stage}:${o.deadline}`;
       saveOpps();
-      await notify(u, `${o.title} is due ${when} (${o.deadline}). You marked it "${st}".`, { opportunity: o.id });
+      const text = o.wanted
+        ? `${o.by}'s Most Wanted ask "${o.title}" is due ${when} (${o.deadline}). You claimed it.`
+        : `${o.title} is due ${when} (${o.deadline}). You marked it "${st}".`;
+      await notify(u, text, { opportunity: o.id });
     }
   }
 }
@@ -3361,7 +3427,7 @@ async function timelineApi(req, res, url) {
           kind: 'Deadline',
           title: `${o.title} due (${o.kind})`,
           start: o.deadline,
-          done: o.people[me] === 'applied',
+          done: o.wanted ? !!o.doneAt : o.people[me] === 'applied',
         });
     return json(res, { items: [...items, ...fromTracks], kinds: TIMELINE_KINDS, statuses: TIMELINE_STATUSES });
   }

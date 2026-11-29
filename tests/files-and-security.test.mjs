@@ -2291,6 +2291,56 @@ try {
   await call('alice', `/api/opportunities/${funders[0].id}`, 'DELETE');
   check('a funder you took down stays down', JSON.parse((await call('alice', '/api/opportunities?starter', 'POST')).text).added === 0);
 
+  // Most Wanted: a team wantedAsk, claimed by one person, handed in, accepted onto their track record
+  const wantedAsk = JSON.parse(
+    (
+      await call('bob', '/api/opportunities', 'POST', {
+        wanted: true,
+        title: '35mm cover shoot',
+        amount: 'credit on the single',
+        kind: 'Job',
+      })
+    ).text,
+  );
+  check(
+    'a Most Wanted wantedAsk is posted as one',
+    wantedAsk.wanted === true && wantedAsk.kind === 'Most Wanted' && wantedAsk.claimedBy === null,
+  );
+  check(
+    'you cannot claim your own ask',
+    (await call('bob', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { claim: true })).status === 400,
+  );
+  check(
+    'an wantedAsk takes a claim, not a status',
+    (await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { status: 'interested' })).status === 400,
+  );
+  check(
+    'nobody hands in before claiming',
+    (await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { handIn: { space: 'team', path: 'a.jpg' } })).status === 403,
+  );
+  check(
+    'the first claim wins',
+    JSON.parse((await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { claim: true })).text).claimedBy === 'carol' &&
+      (await call('alice', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { claim: true })).status === 409,
+  );
+  check('accepting needs a hand-in', (await call('bob', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { accept: true })).status === 400);
+  check(
+    'a hand-in must be a safe file link',
+    (await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { handIn: { space: 'team', path: '../x' } })).status === 400,
+  );
+  await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', {
+    handIn: { space: 'team', path: 'Most Wanted/cover/carol/a.jpg' },
+    note: 'two picks',
+  });
+  check('only the poster accepts', (await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { accept: true })).status === 403);
+  const accepted = JSON.parse((await call('bob', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { accept: true })).text);
+  const wantedBoard = JSON.parse((await call('alice', '/api/opportunities')).text);
+  check(
+    'an accepted job counts on the track record',
+    !!accepted.doneAt && wantedBoard.record.carol === 1 && !wantedBoard.record.bob && accepted.handInNote === 'two picks',
+  );
+  check('a finished job is locked', (await call('carol', `/api/opportunities/${wantedAsk.id}`, 'PATCH', { unclaim: true })).status === 409);
+
   // Outreach: shared pitch list, 7-day follow-up reminder to whoever pitched
   check('outreach is for members only', (await fetch(B + '/api/outreach')).status === 401);
   check('an outreach contact needs a name', (await call('bob', '/api/outreach', 'POST', { kind: 'Radio' })).status === 400);

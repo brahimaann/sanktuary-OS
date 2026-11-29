@@ -34,7 +34,7 @@ const PARTS: Record<Desk, { main: StudioTab; sections: [StudioTab, string][] }> 
     sections: [
       ['calendar', 'Calendar'],
       ['boards', 'To-dos'],
-      ['opportunities', 'Leads: opportunities (grants, calls, gigs)'],
+      ['opportunities', 'Most Wanted + leads (team asks, grants, calls, gigs)'],
       ['outreach', 'Leads: outreach (who we pitch)'],
     ],
   },
