@@ -3697,6 +3697,32 @@ ${thisYear}-03;Comma Song;0,456`,
     loop.status === 200 && JSON.parse(loop.text).heard.length === 5 && JSON.parse(loop.text).dropped === 1,
     loop.text.slice(0, 200),
   );
+  // A chorus that really is one line over and over (the lyrics say so) is kept, not taken for a loop
+  const chorus = await call('bob', '/api/video/words', 'POST', {
+    song: { space: 'up', path: 'long.wav' },
+    duration: 45,
+    lyrics: 'I just sleep on laughing\n' + 'keep going\n'.repeat(30),
+  });
+  check(
+    'a repeated chorus in the pasted lyrics is not taken for a loop',
+    chorus.status === 200 && JSON.parse(chorus.text).dropped === 0 && JSON.parse(chorus.text).times.every((x) => x !== null),
+    chorus.text.slice(0, 300),
+  );
+  // A whole song's lyrics pasted for a short clip: only the words sung in the clip get times
+  const whole = JSON.parse(
+    (
+      await call('bob', '/api/video/words', 'POST', {
+        song: { space: 'up', path: 'beat.wav' },
+        duration: 2,
+        lyrics: 'hey uh\nI just sleep on laughing\ncan you tell them where we at',
+      })
+    ).text,
+  );
+  check(
+    "with a whole song's lyrics, words not sung in the clip get no time",
+    whole.times[0] === null && whole.times[1] === null && Math.abs(whole.times[2] - 0.25) <= 0.02 && whole.times[12] === null,
+    JSON.stringify(whole.times),
+  );
   check('the listener hears the vocal pulled out of the beat', JSON.parse(loop.text).vocal === true, loop.text.slice(0, 200));
   const split = readdirSync(join(dir, 'cache'), { recursive: true }).filter((f) => String(f).endsWith('.vocal'));
   check('the split vocal is kept for the next press', split.length >= 3, split.join());

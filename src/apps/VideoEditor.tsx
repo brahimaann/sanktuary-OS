@@ -449,16 +449,20 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     setMsg(`Tap on every ${byWord ? 'word' : 'line'} as it's sung: the button, T or Enter.`);
   };
   // Lyric lines + when each word (or each line) starts -> captions that hold until the next line
-  const timeLines = (lines: string[], times: number[], byWord: boolean, len = duration) => {
+  // times: one per word (or per line), null for a word that isn't sung in the clip (a whole song's lyrics, a short clip)
+  const timeLines = (lines: string[], times: (number | null)[], byWord: boolean, len = duration) => {
     const y = caps[0]?.y ?? 50;
     const out: Cap[] = [];
     let k = 0;
     lines.forEach((line, i) => {
       const count = lyricWords(line).length;
-      const own = byWord ? times.slice(k, k + count) : times.slice(i, i + 1);
+      const got = byWord ? times.slice(k, k + count) : times.slice(i, i + 1);
       k += count;
-      if (!own.length) return;
-      const next = byWord ? times[k] : times[i + 1];
+      const have = got.filter((x): x is number => x !== null);
+      if (!have.length) return; // not in the clip
+      // a line cut by the clip's start or end: its missing words show with the nearest word that's there
+      const own = got.map((x, j) => x ?? got.slice(j).find((v) => v !== null) ?? have[have.length - 1]);
+      const next = (byWord ? times.slice(k) : times.slice(i + 1)).find((v) => v !== null);
       const end = Math.min(len, next ?? Infinity, own[own.length - 1] + (byWord ? 2 : 5));
       out.push({
         id: newId(),
@@ -494,7 +498,13 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       `Listening to ${song ? 'the song' : `the whole clip (${Math.round(len)} s)`} for the words. A long one takes a minute or two; the first time on the server can take a few minutes more...`,
     );
     try {
-      type Heard = { heard: { w: string; t: number }[]; times: number[] | null; dropped?: number; vocal?: boolean; aligned?: boolean };
+      type Heard = {
+        heard: { w: string; t: number }[];
+        times: (number | null)[] | null;
+        dropped?: number;
+        vocal?: boolean;
+        aligned?: boolean;
+      };
       let r: Heard | { job: string; pending: true } = await api('/api/video/words', {
         method: 'POST',
         body: JSON.stringify({ song, songAt, clip, clipAt: start, duration: len, lyrics }),
@@ -507,7 +517,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       if ('pending' in r) throw new Error('Listening took too long. Try a shorter part, or tap the timing.');
       let lines = lyricLines;
       const res = r as Heard;
-      let times = res.times;
+      let times: (number | null)[] | null = res.times;
       if (!times) {
         const rows: string[][] = [];
         res.heard.forEach((h, i) => {
@@ -563,10 +573,12 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       y,
     });
     setFormat('9:16');
-    setDuration(d);
     setFit('crop');
     setLook(({ pov: 'faded', foryou: 'film', hook: 'tungsten', performance: 'none', bts: 'tungsten', canvas: 'none' } as const)[k]);
     setPace(more.length ? ({ performance: 'off', canvas: 'steady' } as Record<string, Pace>)[k] || 'smart' : 'off');
+    // captions already timed stay as they are (and so does the length): the preset only changes the look
+    if (caps.length) return setMsg('Look and pace changed. Your timed captions and the length stay as they are.');
+    setDuration(d);
     if (k === 'pov') setCaps([cap('pov: you just got home and this comes on', 0, d, 'sub', 40, 22)]);
     else if (k === 'foryou') {
       const lines = lyrics.trim() ? lyricLines.slice(0, 5) : ['you still text them first', 'you play it at 2am', 'you already know'];
@@ -591,6 +603,11 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   };
   const template = (k: 'lyric' | 'stretch' | 'brat' | 'card' | 'stacked') => {
     setFormat('9:16');
+    // with captions already timed, a text template restyles them instead of replacing them
+    const restyle = (st: TextStyle, sample: Cap) => {
+      setCapStyle(st);
+      setCaps(caps.length ? caps.map((c) => ({ ...c, style: st, size: styleSize(st) })) : [sample]);
+    };
     if (k === 'lyric') {
       setFit('crop');
       setLook('cold');
@@ -602,15 +619,15 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     } else if (k === 'brat') {
       setFit('crop');
       setLook('none');
-      setCaps([{ id: newId(), text: 'out now', start: 0, end: Math.min(2, duration), style: 'brat', size: 60, y: 50 }]);
+      restyle('brat', { id: newId(), text: 'out now', start: 0, end: Math.min(2, duration), style: 'brat', size: 60, y: 50 });
     } else if (k === 'card') {
       setFit('crop');
       setLook('tungsten');
-      setCaps([{ id: newId(), text: 'hella funds', start: 0, end: Math.min(2, duration), style: 'soft', size: 60, y: 50 }]);
+      restyle('soft', { id: newId(), text: 'hella funds', start: 0, end: Math.min(2, duration), style: 'soft', size: 60, y: 50 });
     } else {
       setFit('crop');
       setLook('bw');
-      setCaps([{ id: newId(), text: 'PAIN PAIN PAIN', start: 0, end: Math.min(3, duration), style: 'stacked', size: 60, y: 50 }]);
+      restyle('stacked', { id: newId(), text: 'PAIN PAIN PAIN', start: 0, end: Math.min(3, duration), style: 'stacked', size: 60, y: 50 });
     }
   };
 
@@ -1176,13 +1193,29 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
               <textarea
                 rows={3}
                 value={lyrics}
-                onChange={(e) => setLyrics(e.target.value)}
+                onChange={(e) =>
+                  setLyrics(
+                    e.target.value
+                      .replace(/&#39;|&apos;/g, "'")
+                      .replace(/&quot;/g, '"')
+                      .replace(/&amp;/g, '&'),
+                  )
+                }
                 placeholder="Your lyrics, one line each. Leave empty and Auto timing writes down what it hears (into the captions, not here)"
                 style={{ ...inp, width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
               />
               <div style={rowS}>
                 Style
-                <select style={inp} value={capStyle} onChange={(e) => setCapStyle(e.target.value as TextStyle)}>
+                <select
+                  style={inp}
+                  value={capStyle}
+                  title="The style for these captions: the ones already timed keep their times"
+                  onChange={(e) => {
+                    const st = e.target.value as TextStyle;
+                    setCapStyle(st);
+                    setCaps(caps.map((c) => ({ ...c, style: st, size: styleSize(st) })));
+                  }}
+                >
                   {TEXT_STYLES.map(([s, label]) => (
                     <option key={s} value={s}>
                       {label}
