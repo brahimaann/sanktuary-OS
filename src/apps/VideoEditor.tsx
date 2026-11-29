@@ -29,6 +29,13 @@ interface Cap {
   words?: number[]; // when each word is sung (seconds into the edit), from tap timing
 }
 
+const LEAD = 0.15; // seconds a caption shows before its word is sung
+/** Every caption and word moved by d seconds, kept inside the edit. */
+const shiftCaps = (caps: Cap[], d: number, duration: number): Cap[] => {
+  const at = (x: number) => Math.round(Math.min(duration, Math.max(0, x + d)) * 100) / 100;
+  return caps.map((c) => ({ ...c, start: at(c.start), end: at(c.end), words: c.words?.map(at) }));
+};
+
 const SIZES: Record<Format, [number, number]> = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 const FITS: [Fit, string][] = [
   ['crop', 'Fill (crop)'],
@@ -156,6 +163,14 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   const api = useApi();
   const { getToken } = useAuth();
   const [clip, setClip] = useState<FileRef | null>(initial || null);
+  // "Edit video..." on another file while this window is open: switch to it
+  useEffect(() => {
+    if (!initial) return;
+    setClip(initial);
+    setStart(0);
+    setProxy(false);
+    setPlaying(false);
+  }, [initial?.space, initial?.path]); // eslint-disable-line react-hooks/exhaustive-deps
   const [song, setSong] = useState<FileRef | null>(null);
   const [songAt, setSongAt] = useState(0);
   const [start, setStart] = useState(0);
@@ -537,7 +552,14 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         times = res.heard.map((h) => h.t);
         // what it heard goes into the captions only: the lyrics box stays yours, so pressing again listens fresh
       }
-      const out = timeLines(lines, times, true, len);
+      // a word shows a little before it's sung: the ear reads it as on time (heard and aligned times land on the
+      // sound itself, which looked late)
+      const out = timeLines(
+        lines,
+        times.map((x) => (x == null ? x : Math.max(0, x - LEAD))),
+        true,
+        len,
+      );
       const gaps = res.dropped
         ? ` ${res.dropped} part${res.dropped === 1 ? '' : 's'} kept hearing the same line over and over, so ${res.dropped === 1 ? 'it was' : 'they were'} left out.`
         : '';
@@ -658,7 +680,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
 
   // The captions as a run of full-size transparent pictures, one for each stretch where what's on screen doesn't
   // change (a new word, a new line), drawn exactly like the preview: the server lays them over the video
-  const captionPngs = (list: Cap[]) => {
+  const captionPngs = async (list: Cap[], say?: (text: string) => void) => {
     const live = list.filter((c) => c.text.trim() && c.end > c.start);
     const cuts = [...new Set([0, duration, ...live.flatMap((c) => [c.start, c.end, ...wordTimes(c)])])]
       .filter((x) => x >= 0 && x <= duration)
@@ -688,7 +710,14 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       crop.getContext('2d')!.putImageData(g.getImageData(x0, y0, crop.width, crop.height), 0, 0);
       return { png: crop.toDataURL('image/png'), x: x0, y: y0 };
     };
+    let breath = performance.now();
     for (let i = 0; i + 1 < cuts.length; i++) {
+      // a long lyric video is hundreds of pictures: let the page breathe between them, so it never freezes
+      if (performance.now() - breath > 40) {
+        say?.(`Preparing captions: ${Math.round((i / cuts.length) * 100)}%`);
+        await new Promise((r) => setTimeout(r));
+        breath = performance.now();
+      }
       const [a, b] = [cuts[i], cuts[i + 1]];
       if (b - a < 0.01) continue;
       const on = live.filter((c) => c.start <= a && c.end > a);
@@ -712,8 +741,9 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     name: string;
     out: { space: string; dir: string; folder?: string };
     batch?: string;
+    say?: (text: string) => void;
   }) => {
-    const pics = captionPngs(o.caps);
+    const pics = await captionPngs(o.caps, o.say);
     // the pictures go first, a few requests of up to about 30 MB each (one request can't carry a long lyric video's)
     const upload = newId() + newId();
     for (let i = 0; i < pics.length;) {
@@ -722,6 +752,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         chunk.push(pics[i].png);
         size += pics[i].png.length;
       }
+      o.say?.(`Sending captions: ${Math.round((i / pics.length) * 100)}%`);
       await api(`/api/video/captions?upload=${upload}`, { method: 'POST', body: JSON.stringify({ pngs: chunk }) });
     }
     return api('/api/video/render', {
@@ -748,7 +779,15 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     if (!clip) return;
     setMsg('Preparing captions...');
     try {
-      await renderOne({ fit, look, caps, pieces, name, out: { space: clip.space, dir: clip.path.split('/').slice(0, -1).join('/') } });
+      await renderOne({
+        fit,
+        look,
+        caps,
+        pieces,
+        name,
+        out: { space: clip.space, dir: clip.path.split('/').slice(0, -1).join('/') },
+        say: setMsg,
+      });
       setMsg('Rendering on the server. You get a notification when it is ready (it goes next to the clip).');
       loadJobs();
     } catch (e) {
@@ -1337,6 +1376,17 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
                 >
                   + Caption at {t.toFixed(1)}s
                 </button>
+                {caps.length > 0 && (
+                  <span style={{ display: 'flex', gap: 2, alignItems: 'center' }} title="Move every caption and word earlier or later">
+                    All timing:
+                    <button style={button} onClick={() => setCaps(shiftCaps(caps, -0.1, duration))}>
+                      -0.1s
+                    </button>
+                    <button style={button} onClick={() => setCaps(shiftCaps(caps, 0.1, duration))}>
+                      +0.1s
+                    </button>
+                  </span>
+                )}
               </div>
               <div style={{ maxHeight: 180, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {caps.map((c) => (
@@ -1574,6 +1624,8 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
           title={picking === 'song' ? 'Pick a song' : 'Pick a video clip'}
           mode="file"
           accept={(n) => (picking === 'song' ? AUDIO : VIDEO).test(n)}
+          // opens where the current clip (or song) is, not at the top of every space
+          start={picking === 'song' ? song : clip}
           onPick={(r) => {
             setPicking(null);
             if (!r) return;

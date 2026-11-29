@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApi } from '../utils/api';
 import { useOpenRef } from '../utils/refs';
+import { useWindowManager } from '../wm/manager';
 import { dialog } from '../utils/dialog';
 import FilePicker, { FileRef } from '../components/FilePicker';
 import { button, fileKind } from './fileTypes';
@@ -95,6 +96,19 @@ export const ContentList: React.FC<{
   const [picking, setPicking] = useState<null | { id: string; folder: boolean; edit?: boolean } | 'many'>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const set = (id: string, patch: Partial<ContentItem>) => onSave(items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const { openWindow } = useWindowManager();
+  // A video goes straight into the Video Editor; anything else opens as usual
+  const editVideo = (r: FileRef) =>
+    openWindow({
+      id: `video-editor-${r.space}-${r.path}`,
+      title: `Video Editor - ${r.path.split('/').pop()}`,
+      icon: '/images/icons/video-16x16.png?v=2',
+      appType: 'video-editor',
+      appProps: { clip: r },
+      width: 960,
+      height: 680,
+    });
+  const isVideo = (r?: FileRef | null) => !!r && /\.(mp4|m4v|mov|webm)$/i.test(r.path);
   const open = (r: FileRef) => {
     const parts = r.path.split('/');
     const name = parts[parts.length - 1];
@@ -232,10 +246,21 @@ export const ContentList: React.FC<{
                     Open
                   </button>
                 )}
-                {x.edit && (
-                  <button style={button} onClick={() => open(x.edit!)} title={`Edited: ${x.edit.path}`}>
+                {x.edit ? (
+                  <button
+                    style={button}
+                    onClick={() => (isVideo(x.edit) ? editVideo(x.edit!) : open(x.edit!))}
+                    title={isVideo(x.edit) ? `Open the edit in the Video Editor: ${x.edit.path}` : `Edited: ${x.edit.path}`}
+                  >
                     Edit
                   </button>
+                ) : (
+                  !readOnly &&
+                  isVideo(x.file) && (
+                    <button style={button} onClick={() => editVideo(x.file!)} title="Cut this clip in the Video Editor">
+                      Edit
+                    </button>
+                  )
                 )}
                 {x.link && (
                   <a
