@@ -8,6 +8,7 @@ import { imageFromDrop } from '../utils/webImage';
 import { dialog } from '../utils/dialog';
 import { fileIcon, fileKind, lightAudio, needsConversion } from './fileTypes';
 import { LogOn, fileUrl, shell, toolbar, button, statusBar } from './TeamFiles';
+import { isTouch } from './fileTypes';
 import AddFileButton from '../components/AddFileButton';
 
 /**
@@ -451,7 +452,7 @@ const Board: React.FC<{ boardId: string }> = ({ boardId }) => {
 
   return (
     <div style={shell}>
-      <div style={toolbar}>
+      <div className="sk-bar" style={toolbar}>
         <button style={button} onClick={() => add({ type: 'note', ...center(), w: 200, h: 140, color: NOTE_COLORS[0], text: '' })}>
           Note
         </button>
@@ -521,14 +522,13 @@ const Board: React.FC<{ boardId: string }> = ({ boardId }) => {
         <button style={button} onClick={fit}>
           Fit
         </button>
-        <a
-          style={{ ...button, textDecoration: 'none', color: 'inherit' }}
-          href={`/api/boards/${boardId}/export`}
-          download
+        <button
+          style={button}
+          onClick={() => Object.assign(document.createElement('a'), { href: `/api/boards/${boardId}/export`, download: '' }).click()}
           title="Download a .zip of every picture at full size, plus board.md with the notes, links and songs, to give an AI"
         >
           Export
-        </a>
+        </button>
         <div style={{ display: 'flex', marginLeft: 6 }} title={['you', ...others.map(([, p]) => p.user)].join(', ')}>
           {[me.current && { user: me.current.user, color: me.current.color }, ...others.map(([, p]) => p)].filter(Boolean).map((p, i) => (
             <span
@@ -706,13 +706,15 @@ const Board: React.FC<{ boardId: string }> = ({ boardId }) => {
               lineHeight: 1.6,
             }}
           >
-            Double-click to add a note · drop images or files here · drag files in from a team space · paste with Ctrl+V
+            {isTouch
+              ? 'Tap Note, Text or Add file... to start · drag with one finger to move around · pinch to zoom'
+              : 'Double-click to add a note · drop images or files here · drag files in from a team space · paste with Ctrl+V'}
           </div>
         )}
       </div>
       <div style={statusBar}>
         {status ||
-          `${Object.keys(items).length} item(s) · ${others.length ? `${others.length} other${others.length > 1 ? 's' : ''} here` : 'just you'} · drag background to pan · Ctrl+scroll or pinch to zoom · double-click to add a note`}
+          `${Object.keys(items).length} item(s) · ${others.length ? `${others.length} other${others.length > 1 ? 's' : ''} here` : 'just you'} · ${isTouch ? 'drag to move around · pinch to zoom' : 'drag background to pan · Ctrl+scroll or pinch to zoom · double-click to add a note'}`}
       </div>
     </div>
   );

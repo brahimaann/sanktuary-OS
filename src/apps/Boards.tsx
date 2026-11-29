@@ -157,7 +157,7 @@ const Boards: React.FC<{ kind?: 'canvas' | 'kanban' }> = ({ kind = 'canvas' }) =
 
   return (
     <div style={{ ...shell, position: 'relative' }}>
-      <div style={toolbar}>
+      <div className="sk-bar" style={toolbar}>
         <button style={button} onClick={create}>
           {plans ? 'New Plan...' : 'New Board...'}
         </button>

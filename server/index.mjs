@@ -6233,6 +6233,7 @@ const RAW_BRIDGE = process.env.RAPIDRAW_BRIDGE || 'http://127.0.0.1:3091';
 const RAW_UI = process.env.RAPIDRAW_UI || 'C:\\homeserver\\rapidraw\\ui';
 const RAW_IDLE = 10 * 60_000;
 let rawSession = null; // { user, at }
+const rawEdited = new Map(); // `${user} ${sk path}` -> when it was last put in the activity feed
 // command -> which arguments are paths, and the rights each needs
 const RAW_COMMANDS = {
   load_image: { path: 'view' },
@@ -6360,7 +6361,9 @@ async function rawApi(req, res, url) {
     if (command === 'save_metadata_and_update_thumbnail') {
       const [, , space, ...rest] = original.split('/');
       const s = spaces.find((x) => x.id === space);
-      if (s && s.id !== 'me')
+      // The editor saves every few seconds while you work: one line per photo per 10 minutes is enough
+      const key = `${user.username} ${original}`;
+      if (s && s.id !== 'me' && !(Date.now() - (rawEdited.get(key) || 0) < RAW_IDLE) && rawEdited.set(key, Date.now()))
         logActivity(user, 'edited the photo', { space: s.id, spaceName: s.name, path: decodeURIComponent(rest.join('/')) });
     }
     if ((r.headers.get('content-type') || '').includes('json')) return json(res, toSk(await r.json()));
@@ -6441,6 +6444,45 @@ const RAPIDRAW_HOMEPAGE_INJECTION = `
   }
 </style>
 <script>
+// While the Sanktuary server restarts, Cloudflare answers the editor's calls with its own 502/503/504/52x page,
+// which RapidRAW would print as raw HTML. Retry a few times, then cover the editor with a short 1-bit notice and
+// reload once the server is back (edits are saved next to the photo as you go).
+(function () {
+  var realFetch = window.fetch.bind(window);
+  var wait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+  var gone = function (r) { return !r || ([502, 503, 504, 520, 521, 522, 523, 524].indexOf(r.status) >= 0 && /html/.test(r.headers.get('content-type') || '')); };
+  var shown = false;
+  function lost() {
+    if (shown) return;
+    shown = true;
+    var box = document.createElement('div');
+    box.id = 'sk-raw-lost';
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;padding:16px;font:13px "Pixelify Sans",monospace;';
+    box.innerHTML = '<div style="max-width:320px;border:2px solid #000;box-shadow:3px 3px 0 #000;padding:14px 16px;background:#fff">' +
+      '<b style="display:block;font-size:15px;margin-bottom:6px">Lost the server for a moment</b>' +
+      '<p style="margin:0 0 12px;line-height:1.4">The Sanktuary server stopped answering. Your edits so far are saved. This reopens by itself when it is back.</p>' +
+      '<button style="font:inherit;background:#000;color:#fff;border:0;padding:8px 14px;cursor:pointer">Try again now</button></div>';
+    box.querySelector('button').onclick = function () { location.reload(); };
+    document.body.appendChild(box);
+    (function poll() {
+      realFetch('/api/raw/status', { credentials: 'include' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (s) { if (s && s.running) location.reload(); else setTimeout(poll, 3000); }, function () { setTimeout(poll, 3000); });
+    })();
+  }
+  window.fetch = async function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (url.indexOf('/api/raw/') < 0) return realFetch(input, init);
+    for (var i = 0; i < 3; i++) {
+      var r = await realFetch(input, init).catch(function () { return null; });
+      if (!gone(r)) return r;
+      await wait(1000 * (i + 1));
+    }
+    lost();
+    return new Response('The server is restarting. Reconnecting...', { status: 503, headers: { 'content-type': 'text/plain' } });
+  };
+})();
 window.__rapidraw_open_dialog = function() {
   return new Promise(async (resolve) => {
     let root = document.getElementById('sk-rr-dialog-root');

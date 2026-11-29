@@ -241,6 +241,7 @@ const forget = (vs: Version[]) => vs.forEach((v) => v.img.src.startsWith('blob:'
 const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
   const { getToken } = useAuth();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const deviceInput = useRef<HTMLInputElement>(null);
   const glRef = useRef<Gl | null>(null);
 
   const [history, setHistory] = useState<Version[]>([]);
@@ -859,7 +860,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
   const strength = slider('Strength', 'amount', 0, 1, 0.01, pct(params.amount));
 
   const presetButtons = (category: FilterPreset['category'], padding = '2px 8px') => (
-    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+    <div className="dr-chips" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
       {PRESETS.filter((p) => p.category === category).map((p) => (
         <button
           key={p.id}
@@ -902,11 +903,18 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
       }}
     >
       {/* ── Retro Win98 Menu / Action Bar ── */}
-      <div style={{ ...toolbar, flexWrap: 'wrap', gap: 4, padding: '3px 4px' }}>
-        <label style={{ ...button, cursor: 'pointer' }}>
+      <div className="sk-bar" style={{ ...toolbar, flexWrap: 'wrap', gap: 4, padding: '3px 4px' }}>
+        {/* a real button (a label styled as one missed the 1-bit frame), clicking the one hidden file input */}
+        <button style={button} onClick={() => deviceInput.current?.click()}>
           Open Device...
-          <input type="file" accept="image/*" hidden onChange={(e) => openLocal(e.target.files?.[0])} />
-        </label>
+        </button>
+        <input
+          ref={deviceInput}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => (openLocal(e.target.files?.[0]), (e.target.value = ''))}
+        />
         <button
           style={{ ...button, fontWeight: 700 }}
           onClick={() => setShowServerPicker('open')}
@@ -920,6 +928,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
           </button>
         )}
         <button
+          className="dr-compare"
           style={{
             ...button,
             fontWeight: compare ? 700 : 400,
@@ -1016,10 +1025,9 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
                 Open a photo from your device, browse server files, or create a multi-image collage.
               </div>
               <div style={{ display: 'flex', gap: 6, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-                <label style={{ ...button, fontWeight: 700, cursor: 'pointer' }}>
+                <button style={{ ...button, fontWeight: 700 }} onClick={() => deviceInput.current?.click()}>
                   Open Device Photo...
-                  <input type="file" accept="image/*" hidden onChange={(e) => openLocal(e.target.files?.[0])} />
-                </label>
+                </button>
                 <button
                   style={{ ...button, fontWeight: 700, background: '#000', color: '#fff' }}
                   onClick={() => setShowServerPicker('open')}
@@ -1059,6 +1067,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
 
         {/* 2-Tier Bottom Dock (Win98 Retro Theme) */}
         <div
+          className="dr-dock"
           style={{
             flex: '0 0 auto',
             minHeight: 160,
@@ -1071,6 +1080,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
         >
           {/* Tier 1: Category Tabs (Windows 98 Style) */}
           <div
+            className="dr-groups"
             style={{
               display: 'flex',
               gap: 2,
@@ -1086,6 +1096,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
               return (
                 <button
                   key={g}
+                  className={active ? 'on' : undefined}
                   onClick={() => !active && switchTab(tools[0])}
                   style={{
                     ...button,
@@ -1104,7 +1115,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
             })}
           </div>
           {groupOf(activeTab)[1].length > 1 && (
-            <div style={{ display: 'flex', gap: 4, padding: '4px 6px 0', flexWrap: 'wrap' }}>
+            <div className="dr-chips" style={{ display: 'flex', gap: 4, padding: '4px 6px 0', flexWrap: 'wrap' }}>
               {groupOf(activeTab)[1].map((t) => (
                 <button
                   key={t}
@@ -1119,7 +1130,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
           )}
 
           {/* Tier 2: Category Controls & Presets */}
-          <div style={{ flex: 1, overflowY: 'auto', padding: 6 }}>
+          <div className="dr-controls" style={{ flex: 1, overflowY: 'auto', padding: 6 }}>
             {/* ── Collage Module ── */}
             {activeTab === 'collage' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
