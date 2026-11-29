@@ -10559,6 +10559,15 @@ const pendingWords = (res, job) => {
   res.end(JSON.stringify({ job: job.id, pending: true, stage: job.stage || 'Waiting for the one before it to finish' }));
 };
 let videoQueue = Promise.resolve();
+// A long lyric video has hundreds of caption pictures: more than one request can carry, so they come in a few
+// requests first, and the render names the upload
+const captionUploads = new Map(); // id -> { by, at, pngs: Buffer[] }
+const pngOf = (data) => {
+  const png = Buffer.from(String(data || '').replace(/^data:image\/png;base64,/, ''), 'base64');
+  if (png.length > 3e6 || png.length < 24 || png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
+    fail(400, 'Captions must be PNG pictures');
+  return png;
+};
 
 async function videoApi(req, res, url) {
   const cfg = await loadConfig();
@@ -10579,9 +10588,31 @@ async function videoApi(req, res, url) {
     if (job.error) fail(job.status, job.error);
     return json(res, job.result);
   }
+  if (req.method === 'POST' && what === 'captions') {
+    const id = url.searchParams.get('upload') || '';
+    if (!/^[\w-]{8,40}$/.test(id)) fail(400, 'Bad caption upload');
+    for (const [k, u] of captionUploads) if (Date.now() - u.at > 3.6e6) captionUploads.delete(k); // an hour to render
+    let up = captionUploads.get(id);
+    if (up && up.by !== user.username) fail(403, 'Not your caption upload');
+    let pics;
+    try {
+      pics = JSON.parse((await body(req, 40e6)) || '{}').pngs;
+    } catch {
+      fail(400, 'Bad JSON');
+    }
+    if (!Array.isArray(pics)) fail(400, 'Send the caption pictures');
+    const pngs = pics.map(pngOf);
+    if (!up) captionUploads.set(id, (up = { by: user.username, at: Date.now(), pngs: [] }));
+    up.pngs.push(...pngs);
+    if (up.pngs.length > 600) {
+      captionUploads.delete(id);
+      fail(400, 'Too many caption changes for one video (600 at most)');
+    }
+    return json(res, { count: up.pngs.length });
+  }
   if (!(req.method === 'POST' && (what === 'render' || what === 'words'))) fail(404, 'Unknown video action');
 
-  // captions come as pictures: a bigger request than usual
+  // captions can come as pictures: a bigger request than usual
   const raw = await body(req, 40e6);
   let input;
   try {
@@ -10651,12 +10682,19 @@ async function videoApi(req, res, url) {
   const look = own(VIDEO_LOOKS, input.look) || fail(400, 'Pick a look');
   // captions: a run of pictures in time order, each covering a stretch where nothing on screen changes
   let lastTo = 0;
+  const upload = input.upload ? captionUploads.get(String(input.upload)) : null;
+  if (input.upload && upload?.by !== user.username) fail(400, 'The caption pictures are gone (over an hour old): render again');
   const captions = (Array.isArray(input.captions) ? input.captions : []).slice(0, 600).map((c) => {
-    const png = Buffer.from(String(c?.png || '').replace(/^data:image\/png;base64,/, ''), 'base64');
-    if (png.length > 3e6 || png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') fail(400, 'Captions must be PNG pictures');
+    // the picture itself, or its number in the upload sent before
+    const png = upload ? upload.pngs[Number(c?.n)] || fail(400, 'A caption picture is missing') : pngOf(c?.png);
     const from = num(c.start, lastTo, duration, 'caption start (captions must be in order, not overlapping)');
-    return { png, from, to: (lastTo = num(c.end, from, duration, 'caption end')) };
+    // a picture of just the words, with where it goes on the frame (older editors send the whole frame)
+    const at = c.x === undefined ? null : [Math.round(num(c.x, 0, W, 'caption x')), Math.round(num(c.y, 0, H, 'caption y'))];
+    // the picture's size from its PNG header: it has to sit inside the frame
+    if (at && (at[0] + png.readUInt32BE(16) > W || at[1] + png.readUInt32BE(20) > H)) fail(400, 'A caption picture goes off the frame');
+    return { png, at, from, to: (lastTo = num(c.end, from, duration, 'caption end')) };
   });
+  if (upload) captionUploads.delete(String(input.upload));
   // Where it goes: a folder you can add to, named after the clip unless you say otherwise
   const out = file({ space: input.out?.space, path: input.out?.dir ?? '' }, { '': true }, 'upload');
   if (!(await stat(out.abs).catch(() => null))?.isDirectory()) fail(404, 'That folder is gone');
@@ -10714,7 +10752,12 @@ async function videoApi(req, res, url) {
         const list = ['ffconcat version 1.0'];
         let at = 0;
         for (const [i, c] of captions.entries()) {
-          await writeFile(join(tmp, `c${i}.png`), c.png);
+          if (c.at)
+            await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+              .composite([{ input: c.png, left: c.at[0], top: c.at[1] }])
+              .png({ compressionLevel: 1 })
+              .toFile(join(tmp, `c${i}.png`));
+          else await writeFile(join(tmp, `c${i}.png`), c.png);
           if (c.from > at) list.push('file gap.png', `duration ${(c.from - at).toFixed(3)}`);
           list.push(`file c${i}.png`, `duration ${(c.to - c.from).toFixed(3)}`);
           at = c.to;

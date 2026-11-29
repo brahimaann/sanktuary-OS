@@ -663,11 +663,31 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     const cuts = [...new Set([0, duration, ...live.flatMap((c) => [c.start, c.end, ...wordTimes(c)])])]
       .filter((x) => x >= 0 && x <= duration)
       .sort((a, b) => a - b);
-    const pngs: { start: number; end: number; png: string }[] = [];
+    const pngs: { start: number; end: number; png: string; x: number; y: number }[] = [];
     const cv = document.createElement('canvas');
     cv.width = W;
     cv.height = H;
-    const g = cv.getContext('2d')!;
+    const g = cv.getContext('2d', { willReadFrequently: true })!;
+    const crop = document.createElement('canvas');
+    // Only the part with words on it is sent, with where it goes: a whole see-through frame per word made a long
+    // lyric video too big to send ("Too large")
+    const cropped = () => {
+      const px = new Uint32Array(g.getImageData(0, 0, W, H).data.buffer);
+      let [x0, y0, x1, y1] = [W, H, -1, -1];
+      for (let y = 0; y < H; y++)
+        for (let x = 0, row = y * W; x < W; x++)
+          if (px[row + x]) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            y1 = y;
+          }
+      if (x1 < 0) return null;
+      crop.width = x1 - x0 + 1;
+      crop.height = y1 - y0 + 1;
+      crop.getContext('2d')!.putImageData(g.getImageData(x0, y0, crop.width, crop.height), 0, 0);
+      return { png: crop.toDataURL('image/png'), x: x0, y: y0 };
+    };
     for (let i = 0; i + 1 < cuts.length; i++) {
       const [a, b] = [cuts[i], cuts[i + 1]];
       if (b - a < 0.01) continue;
@@ -675,15 +695,16 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       if (!on.length) continue;
       g.clearRect(0, 0, W, H);
       for (const c of on) drawText(g, asItem(c, a + 0.001), W, H);
-      const png = cv.toDataURL('image/png');
+      const pic = cropped();
+      if (!pic) continue;
       const prev = pngs[pngs.length - 1];
-      if (prev && prev.png === png && Math.abs(prev.end - a) < 0.001) prev.end = b;
-      else pngs.push({ start: a, end: b, png });
+      if (prev && prev.png === pic.png && prev.x === pic.x && prev.y === pic.y && Math.abs(prev.end - a) < 0.001) prev.end = b;
+      else pngs.push({ start: a, end: b, ...pic });
     }
     if (pngs.length > 600) throw new Error('Too many caption changes for one video (600 at most): shorten it or use fewer words.');
     return pngs;
   };
-  const renderOne = (o: {
+  const renderOne = async (o: {
     fit: Fit;
     look: Look;
     caps: Cap[];
@@ -691,8 +712,19 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     name: string;
     out: { space: string; dir: string; folder?: string };
     batch?: string;
-  }) =>
-    api('/api/video/render', {
+  }) => {
+    const pics = captionPngs(o.caps);
+    // the pictures go first, a few requests of up to about 30 MB each (one request can't carry a long lyric video's)
+    const upload = newId() + newId();
+    for (let i = 0; i < pics.length;) {
+      const chunk: string[] = [];
+      for (let size = 0; i < pics.length && (!chunk.length || size + pics[i].png.length < 30e6); i++) {
+        chunk.push(pics[i].png);
+        size += pics[i].png.length;
+      }
+      await api(`/api/video/captions?upload=${upload}`, { method: 'POST', body: JSON.stringify({ pngs: chunk }) });
+    }
+    return api('/api/video/render', {
       method: 'POST',
       body: JSON.stringify({
         clip,
@@ -703,13 +735,15 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         format,
         fit: o.fit,
         look: o.look,
-        captions: captionPngs(o.caps),
+        upload,
+        captions: pics.map((p, n) => ({ start: p.start, end: p.end, x: p.x, y: p.y, n })),
         segments: o.pieces.length > 1 ? o.pieces.map((p) => ({ clip: p.ref, from: p.from, len: p.len })) : undefined,
         out: o.out,
         name: o.name,
         batch: o.batch,
       }),
     });
+  };
   const render = async () => {
     if (!clip) return;
     setMsg('Preparing captions...');
