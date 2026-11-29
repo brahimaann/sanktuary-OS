@@ -8577,6 +8577,32 @@ async function notesApi(req, res, url) {
   return json(res, { ok: true });
 }
 
+// ── /api/state: each person's desktop and app settings (theme, window places, icon layout, tabs, views...),
+// so they follow them to every device. data/state/<username>.json is { "<localStorage key>": "<value>" } ──
+const STATE_MAX = 400e3;
+const stateSaved = new Map(); // username -> the last save, so two quick saves never write over each other
+async function stateApi(req, res, url) {
+  const user = await currentUser(req, url, await loadConfig());
+  const file = `state/${user.username}.json`;
+  if (req.method === 'GET') return json(res, { state: await readJson(file, {}) });
+  if (req.method !== 'PUT') fail(405, 'Unknown state action');
+  const { set = {}, del = [] } = await jsonBody(req);
+  const ok = (k) => /^sk[_:][^\x00-\x1f]{1,300}$/.test(k);
+  if (typeof set !== 'object' || !Array.isArray(del) || ![...Object.keys(set), ...del].every(ok)) fail(400, 'Bad setting');
+  const change = async () => {
+    const all = await readJson(file, {});
+    for (const k of del) delete all[k];
+    for (const [k, v] of Object.entries(set)) all[k] = String(v);
+    if (JSON.stringify(all).length > STATE_MAX) fail(413, 'Too many settings to save');
+    await mkdir(join(DATA, 'state'), { recursive: true });
+    await saveJson(file, all);
+  };
+  const done = (stateSaved.get(user.username) || Promise.resolve()).catch(() => {}).then(change);
+  stateSaved.set(user.username, done);
+  await done;
+  return json(res, { ok: true });
+}
+
 // ── /api/foundry: each member's saved Foundry sessions (song, tempo, key, checklist, lyrics), so they follow them
 // to every device and past ones can be opened again — data/foundry/<username>.json is { "<id>": session } ──
 const foundrySaved = new Map(); // username -> the last save, so two quick saves never write over each other
@@ -11348,6 +11374,7 @@ const routes = [
   ['/api/files/', files],
   ['/api/me', me],
   ['/api/notes', notesApi],
+  ['/api/state', stateApi],
   ['/api/foundry', foundryApi],
   ['/api/admin/', admin],
   ['/api/boards', boardsApi],
