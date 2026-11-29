@@ -9966,16 +9966,17 @@ function alignLyrics(lyrics, heard, duration) {
     else j++;
   const known = times.map((t, i) => (t === null ? -1 : i)).filter((i) => i >= 0);
   if (known.length < Math.max(2, a.length * 0.2)) return null;
-  const heardAt = times.slice(); // only the heard words' times, before the gaps are filled in
   const first = known[0];
   const last = known[known.length - 1];
-  for (let i = 0; i < first; i++) times[i] = Math.max(0, times[first] - (first - i) * 0.3);
-  for (let i = last + 1; i < a.length; i++) times[i] = Math.min(duration, times[last] + (i - last) * 0.3);
+  // before the first and after the last heard word: a word every 0.3 s, and none at all past the clip's ends (a
+  // whole song's lyrics pasted for a short clip)
+  for (let i = 0; i < first; i++) times[i] = times[first] - (first - i) * 0.3 >= 0 ? times[first] - (first - i) * 0.3 : null;
+  for (let i = last + 1; i < a.length; i++) times[i] = times[last] + (i - last) * 0.3 <= duration ? times[last] + (i - last) * 0.3 : null;
   for (let k = 0; k + 1 < known.length; k++) {
     const [p, q] = [known[k], known[k + 1]];
     for (let i = p + 1; i < q; i++) times[i] = times[p] + ((times[q] - times[p]) * (i - p)) / (q - p);
   }
-  return { times: times.map((t) => Math.round(t * 100) / 100), known, heardAt };
+  return { times: times.map((t) => (t === null ? null : Math.round(t * 100) / 100)), known };
 }
 
 /** The speech model, loading it the first time (or after a stalled load); a 503 while it isn't ready. */
@@ -10032,10 +10033,26 @@ const fakeListener = () => (pcm) => {
 /** Whisper stuck in a loop: the same short phrase over and over (text that zips far smaller than speech does, as
  * OpenAI's check, set higher so a chorus sung four times
  * in a row is kept), or more words a second than anyone sings. */
-function looped(words, seconds) {
+const zipRatio = (words) => {
+  const text = words.join(' ').toLowerCase();
+  return text.length / deflateRawSync(Buffer.from(text)).length;
+};
+function looped(words, seconds, limit = () => 4) {
   if (words.length < 8) return false;
-  const text = words.map((h) => h.w.toLowerCase()).join(' ');
-  return text.length / deflateRawSync(Buffer.from(text)).length > 4 || words.length / Math.max(seconds, 1) > 6;
+  return zipRatio(words.map((h) => h.w)) > limit(words.length) || words.length / Math.max(seconds, 1) > 6;
+}
+/** How repetitive the song's own lyrics get, over as many words as a window heard: a chorus that really is one
+ * line eight times in a row isn't a loop, so the check allows that much and a bit more. */
+function loopLimit(lyrics) {
+  const seen = new Map();
+  return (n) => {
+    if (!seen.has(n)) {
+      let most = 0;
+      for (let i = 0; i + 8 <= lyrics.length; i += 3) most = Math.max(most, zipRatio(lyrics.slice(i, i + n)));
+      seen.set(n, Math.max(4, most + 1));
+    }
+    return seen.get(n);
+  };
 }
 
 const WINDOW = 20; // seconds heard at a time: a loop can't run on for long
@@ -10043,7 +10060,7 @@ const OVERLAP = 2; // heard twice where windows meet, so a word on the line isn'
 
 /** Every word heard, with its time: window by window, a window that loops heard again more loosely, and dropped
  * if it still loops. */
-async function hear(pcm, vocal) {
+async function hear(pcm, vocal, limit = () => 4) {
   const model = process.env.SK_FAKE_WORDS ? fakeListener() : await listener();
   const rate = 16000;
   const total = pcm.length / rate;
@@ -10071,9 +10088,9 @@ async function hear(pcm, vocal) {
         .filter((h) => h.t >= at && (h.t < at + WINDOW || end >= total) && h.t <= end); // the overlap belongs to the next window
     };
     let words = await listen(false);
-    if (looped(words, end - at)) {
+    if (looped(words, end - at, limit)) {
       words = await listen(true);
-      if (looped(words, end - at)) {
+      if (looped(words, end - at, limit)) {
         console.error(`Lyric listener: ${at}-${Math.round(end)} s kept looping, left out`);
         words = [];
         dropped++;
@@ -10173,34 +10190,32 @@ const fakeAligner = () => ({
 });
 
 /** Where each word starts, in frames: the words' letters (a word gap between words) laid along the letter scores
- * by the most likely path, blanks allowed between any two letters. Null if it can't fit. */
+ * by the most likely path, blanks allowed between any two letters. The path may start at any word and end after
+ * any word (a clip holds only part of a song's lyrics); words it doesn't reach are null. Null if it can't fit. */
 function ctcAlign({ logp, T, V }, words, vocab) {
   const blank = vocab.get('<pad>') ?? 0;
   const gap = vocab.get('|');
   const tokens = [];
   const wordAt = []; // index in tokens of each word's first letter, or -1 for a word with no letters
+  const wordEnd = [];
   words.forEach((w, i) => {
     const letters = [...w.toUpperCase()].map((c) => vocab.get(c)).filter((id) => id !== undefined);
-    if (i && gap !== undefined && letters.length) tokens.push(gap);
+    if (i && gap !== undefined && letters.length && tokens.length) tokens.push(gap);
     wordAt.push(letters.length ? tokens.length : -1);
     tokens.push(...letters);
+    if (letters.length) wordEnd.push(tokens.length - 1);
   });
   const L = tokens.length;
   const S = 2 * L + 1; // blank, letter, blank, letter, ..., blank
-  if (!L || T < L || T * S > 60e6) return null;
+  if (!L || T * S > 60e6) return null;
   const label = (s) => (s % 2 ? tokens[(s - 1) >> 1] : blank);
   let prev = new Float32Array(S).fill(-Infinity);
   let cur = new Float32Array(S);
   const back = new Uint8Array(T * S); // 0 stayed, 1 came from the state before, 2 skipped a blank
-  prev[0] = logp[blank];
-  if (S > 1) prev[1] = logp[label(1)];
+  for (const k of wordAt) if (k >= 0) [prev[2 * k], prev[2 * k + 1]] = [logp[blank], logp[label(2 * k + 1)]]; // start at any word
   for (let t = 1; t < T; t++) {
     const row = t * V;
-    // a state can't be reached yet if it's further along than the frames so far allow, or left behind if too far back
-    const lo = Math.max(0, S - 2 * (T - t) - 1);
-    const hi = Math.min(S, 2 * t + 2);
-    cur.fill(-Infinity);
-    for (let s = lo; s < hi; s++) {
+    for (let s = 0; s < S; s++) {
       let best = prev[s];
       let from = 0;
       if (s > 0 && prev[s - 1] > best) [best, from] = [prev[s - 1], 1];
@@ -10210,35 +10225,41 @@ function ctcAlign({ logp, T, V }, words, vocab) {
     }
     [prev, cur] = [cur, prev];
   }
-  let s = S > 1 && prev[S - 2] > prev[S - 1] ? S - 2 : S - 1;
-  if (!Number.isFinite(prev[s])) return null;
+  let s = -1; // end after any word: on its last letter or the blank after it
+  for (const e of wordEnd) for (const c of [2 * e + 1, 2 * e + 2]) if (s < 0 || prev[c] > prev[s]) s = c;
+  if (s < 0 || !Number.isFinite(prev[s])) return null;
   const first = new Int32Array(L).fill(-1); // the first frame of each letter
   for (let t = T - 1; t >= 0; t--) {
     if (s % 2) first[(s - 1) >> 1] = t;
     s -= back[t * S + s];
   }
-  return wordAt.map((k) => (k < 0 ? null : first[k]));
+  return wordAt.map((k) => (k < 0 || first[k] < 0 ? null : first[k]));
 }
 
-/** Pasted lyrics laid on the sound, for the lines the listener heard; null to keep the listener's times. */
-async function tighten(lyrics, lined, pcm, duration) {
+/** Pasted lyrics laid on the clip's sound: the whole of them, or the part around what was heard when they're too
+ * long for that; words not sung in the clip get no time. Null to keep the listener's times. */
+async function tighten(lyrics, lined, heard, pcm) {
   const model = await aligner();
   if (!model) return null;
-  const { times, known, heardAt } = lined;
-  const [a, b] = [known[0], known[known.length - 1]];
-  // the stretch those lines are sung in: from a little before the first heard word to a little after the last
-  const from = Math.max(0, heardAt[a] - 1);
-  const to = Math.min(duration, heardAt[b] + 3);
-  const em = await model.run(pcm.subarray(Math.floor(from * 16000), Math.floor(to * 16000)), from);
-  const starts = ctcAlign(em, lyrics.slice(a, b + 1), model.vocab);
+  const em = await model.run(pcm, 0);
+  let from = 0;
+  let starts = ctcAlign(em, lyrics, model.vocab);
+  if (!starts && lined) {
+    from = Math.max(0, lined.known[0] - 60);
+    starts = ctcAlign(em, lyrics.slice(from, lined.known[lined.known.length - 1] + 61), model.vocab);
+  }
   if (!starts) return null;
-  const out = times.slice();
-  starts.forEach((f, i) => f !== null && (out[a + i] = Math.round((from + f * em.step) * 100) / 100));
-  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1]); // in order, words with no letters too
-  // a sanity check against the listener: if the heard words land far from where it heard them, something's off
-  const off = known.map((k) => Math.abs(out[k] - heardAt[k])).sort((x, y) => x - y)[known.length >> 1];
-  if (off > 1.5) {
-    console.error(`Lyric aligner: words landed ${off.toFixed(1)} s from where they were heard, using the listener's times`);
+  const out = new Array(lyrics.length).fill(null);
+  starts.forEach((f, i) => f !== null && (out[from + i] = Math.round(f * em.step * 100) / 100));
+  const sung = out.map((t, i) => (t === null ? -1 : i)).filter((i) => i >= 0);
+  if (!sung.length) return null;
+  for (let i = sung[0] + 1; i < sung[sung.length - 1]; i++) out[i] ??= out[i - 1]; // a word with no letters, like "&"
+  // a check against the listener: most words it heard should have the same word placed near them. (A chorus sung
+  // several times can land on any of its copies in the lyrics; the words are the same either way.)
+  const placed = sung.map((i) => ({ w: plainWord(lyrics[i]), t: out[i] }));
+  const near = heard.filter((h) => placed.some((p) => p.w === plainWord(h.w) && Math.abs(p.t - h.t) < 1.5)).length;
+  if (near < heard.length * 0.4) {
+    console.error(`Lyric aligner: only ${near} of ${heard.length} heard words line up, using the listener's times`);
     return null;
   }
   return out;
@@ -10396,12 +10417,15 @@ async function songWords(file, input) {
   const songAt = num((fromClip ? input.clipAt : input.songAt) ?? 0, 0, 36000, 'start');
   const duration = num(input.duration, 1, 180, 'length');
   const lyrics = String(input.lyrics || '')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
     .split(/\s+/)
     .filter((w) => w && w !== '/')
     .slice(0, 2000);
   const job = wordsQueue.then(async () => {
     const { pcm, vocal } = await soundFor(song, songAt, duration, fromClip);
-    const { heard: all, dropped } = await hear(pcm, vocal);
+    const { heard: all, dropped } = await hear(pcm, vocal, lyrics.length ? loopLimit(lyrics) : undefined);
     const heard = all.filter((h) => h.t >= 0 && h.t <= duration);
     if (!heard.length)
       fail(
@@ -10412,15 +10436,15 @@ async function songWords(file, input) {
       );
     if (!lyrics.length) return { heard, times: null, dropped, vocal };
     const lined = alignLyrics(lyrics, heard, duration);
-    if (!lined)
+    const tight = await tighten(lyrics, lined, heard, pcm).catch((e) => {
+      console.error(`Lyric aligner: couldn't line them up (${e.message}), using the listener's times`);
+      return null;
+    });
+    if (!tight && !lined)
       fail(
         422,
         `The words heard don't match the lyrics. Check the ${fromClip ? 'clip' : 'song'} part, or clear the lyrics to write down what is said.`,
       );
-    const tight = await tighten(lyrics, lined, pcm, duration).catch((e) => {
-      console.error(`Lyric aligner: couldn't line them up (${e.message}), using the listener's times`);
-      return null;
-    });
     return { heard, times: tight || lined.times, aligned: !!tight, dropped, vocal };
   });
   wordsQueue = job.catch(() => {});
