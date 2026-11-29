@@ -48,17 +48,42 @@ async function pool<T>(items: T[], n: number, worker: (item: T) => Promise<void>
   );
 }
 
+// A chunk that stops moving (a connection the tunnel or the phone quietly dropped) never errors by itself, so the
+// upload would sit at the same percent forever: give up on it after a quiet spell and send it again.
+const STALL_MS = 45_000; // no bytes going out
+const REPLY_MS = 180_000; // all sent, no answer yet (the server may still be saving a big file)
+
 const sendChunk = (target: string, token: string, body: Blob, onProgress: (loaded: number) => void) =>
   new Promise<string>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', target);
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.upload.onprogress = (ev) => onProgress(ev.loaded);
-    xhr.onload = () =>
-      xhr.status < 300
-        ? resolve(xhr.responseText)
-        : reject(Object.assign(new Error(xhr.responseText || `HTTP ${xhr.status}`), { status: xhr.status }));
-    xhr.onerror = () => reject(Object.assign(new Error('Network error'), { status: 0 }));
+    let last = Date.now();
+    let sentAll = false;
+    const watch = setInterval(() => {
+      if (Date.now() - last < (sentAll ? REPLY_MS : STALL_MS)) return;
+      clearInterval(watch);
+      xhr.abort();
+      reject(Object.assign(new Error('The upload stalled'), { status: 0, stalled: true }));
+    }, 5000);
+    const end = () => clearInterval(watch);
+    xhr.upload.onprogress = (ev) => {
+      last = Date.now();
+      onProgress(ev.loaded);
+    };
+    xhr.upload.onload = () => {
+      last = Date.now();
+      sentAll = true;
+    };
+    xhr.onload = () => {
+      end();
+      if (xhr.status < 300) resolve(xhr.responseText);
+      else reject(Object.assign(new Error(xhr.responseText || `HTTP ${xhr.status}`), { status: xhr.status }));
+    };
+    xhr.onerror = () => {
+      end();
+      reject(Object.assign(new Error('Network error'), { status: 0 }));
+    };
     xhr.send(body);
   });
 

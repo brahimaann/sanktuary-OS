@@ -8135,6 +8135,9 @@ function freeName(dir, name) {
 // ponytail: abandoned .sk-upload-* parts are never cleaned up; sweep old ones if they start piling up.
 const MAX_CHUNK = 95 * 1024 ** 2;
 const uploads = new Map(); // upload id -> { got: Set<chunk>, done: boolean }
+// Finished uploads by id -> the name saved: a last chunk sent again (its reply got lost) gets the same answer
+// instead of starting a fresh part file that never completes.
+const finishedUploads = new Map();
 const BIG_BUFFER = { highWaterMark: 1024 * 1024 }; // 1 MB disk reads/writes instead of 64 KB
 
 async function upload(req, res, q, { status, space, root, target, need, log, user, transfer, staged }) {
@@ -8152,6 +8155,10 @@ async function upload(req, res, q, { status, space, root, target, need, log, use
   const room = Math.max(0, Math.min(chunkSize, size - chunk * chunkSize));
   if (Number(req.headers['content-length'] || 0) > room) fail(413, 'More data than the upload said it had');
 
+  if (finishedUploads.has(id)) {
+    for await (const _ of req); // drain the resent chunk
+    return json(res, { ok: true, name: finishedUploads.get(id) });
+  }
   const dir = dirname(target);
   const part = join(dir, `.sk-upload-${id}`);
   const gotFile = part + '.got';
@@ -8197,6 +8204,7 @@ async function upload(req, res, q, { status, space, root, target, need, log, use
   let name = target.split(sep).pop();
   if (staged) {
     await rename(part, target); // check-in files land exactly where they belong in the staging folder
+    finishedUploads.set(id, name);
     forgetSizes();
     transfer('uploaded (check-in)', size, relative(root, target));
     return json(res, { ok: true, name });
@@ -8204,6 +8212,8 @@ async function upload(req, res, q, { status, space, root, target, need, log, use
   if (q.get('replace')) await keepVersion(root, target);
   else name = freeName(dir, name);
   await rename(part, join(dir, name));
+  finishedUploads.set(id, name);
+  if (finishedUploads.size > 500) finishedUploads.delete(finishedUploads.keys().next().value);
   forgetSizes();
   warmAudioPreview(join(dir, name));
   if (!q.get('replace')) await setOwner(space, join(dir, name), user);
