@@ -781,7 +781,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     if (!clip) return;
     setMsg('Preparing captions...');
     try {
-      // a project's clip: the edit goes in the project's Edits folder and onto its footage as the clip's edit
+      // a project's clip: the edit goes in the project's Edits folder and onto its footage as a new version
       const home = await projectOf(clip).catch(() => null);
       await renderOne({
         fit,
@@ -797,7 +797,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       });
       setMsg(
         home
-          ? `Rendering on the server. You get a notification when it is ready: it goes in ${home.title}'s Edits folder and shows as this clip's edit in the project.`
+          ? `Rendering on the server. You get a notification when it is ready: it goes in ${home.title}'s Edits folder and shows as a new version next to this clip in the project.`
           : 'Rendering on the server. You get a notification when it is ready (it goes next to the clip).',
       );
       loadJobs();

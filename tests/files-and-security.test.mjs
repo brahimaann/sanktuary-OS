@@ -3839,15 +3839,17 @@ ${thisYear}-03;Comma Song;0,456`,
     if (!['Waiting', 'Rendering'].includes(j?.status)) break;
     await new Promise((r) => setTimeout(r, 200));
   }
-  const packShot = JSON.parse((await call('bob', '/api/tracks')).text)
-    .releases.find((r) => r.id === promo.id)
-    ?.content?.find((c) => c.id === 'shotclip');
+  const promoContent = JSON.parse((await call('bob', '/api/tracks')).text).releases.find((r) => r.id === promo.id)?.content || [];
   check(
-    "a project clip's render goes in its Edits folder and becomes the clip's edit",
+    "a project clip's render goes in its Edits folder as a new version beside the clip, which is left as it was",
     existsSync(join(drive, 'team', 'Promo', 'Edits', 'pack edit.mp4')) &&
-      packShot?.status === 'Edited' &&
-      packShot?.edit?.path === 'Promo/Edits/pack edit.mp4',
-    JSON.stringify(packShot),
+      promoContent.length === 2 &&
+      promoContent[0].id === 'shotclip' &&
+      promoContent[0].status === 'Shot' &&
+      !promoContent[0].edit &&
+      promoContent[1].status === 'Edited' &&
+      promoContent[1].edit?.path === 'Promo/Edits/pack edit.mp4',
+    JSON.stringify(promoContent),
   );
   // Beat cuts: pieces of clips, one after another, that add up to the length
   check(
