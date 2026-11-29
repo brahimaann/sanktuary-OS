@@ -3667,9 +3667,15 @@ ${thisYear}-03;Comma Song;0,456`,
     duration: 2,
     lyrics: 'i just keep / on laughing',
   });
+  // the listener heard them at 0.2, 0.5, (0.8), 1.1, 1.4; the stand-in letter model has them sung 0.05 s later
+  const lined = JSON.parse(words.text);
   check(
-    'lyric words get the times they are sung',
-    words.status === 200 && JSON.stringify(JSON.parse(words.text).times) === '[0.2,0.5,0.8,1.1,1.4]',
+    'pasted lyrics are laid on the sound letter by letter, so each word gets the time it is sung',
+    words.status === 200 &&
+      lined.aligned === true &&
+      [0, 1, 3, 4].every((i) => Math.abs(lined.times[i] - [0.25, 0.55, 0, 1.15, 1.45][i]) <= 0.02) &&
+      lined.times[2] > lined.times[1] &&
+      lined.times[2] < lined.times[3],
     words.text,
   );
   const offLyrics = await call('bob', '/api/video/words', 'POST', {
