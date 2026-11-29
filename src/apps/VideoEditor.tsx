@@ -494,7 +494,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
       `Listening to ${song ? 'the song' : `the whole clip (${Math.round(len)} s)`} for the words. A long one takes a minute or two; the first time on the server can take a few minutes more...`,
     );
     try {
-      type Heard = { heard: { w: string; t: number }[]; times: number[] | null };
+      type Heard = { heard: { w: string; t: number }[]; times: number[] | null; dropped?: number; vocal?: boolean; aligned?: boolean };
       let r: Heard | { job: string; pending: true } = await api('/api/video/words', {
         method: 'POST',
         body: JSON.stringify({ song, songAt, clip, clipAt: start, duration: len, lyrics }),
@@ -516,10 +516,15 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
         });
         lines = rows.map((x) => x.join(' '));
         times = res.heard.map((h) => h.t);
-        setLyrics(lines.join('\n'));
+        // what it heard goes into the captions only: the lyrics box stays yours, so pressing again listens fresh
       }
       const out = timeLines(lines, times, true, len);
-      setMsg(`${out.length} line${out.length === 1 ? '' : 's'} timed by ear. Play it back and fix any word's line times, or tap instead.`);
+      const gaps = res.dropped
+        ? ` ${res.dropped} part${res.dropped === 1 ? '' : 's'} kept hearing the same line over and over, so ${res.dropped === 1 ? 'it was' : 'they were'} left out.`
+        : '';
+      setMsg(
+        `${out.length} line${out.length === 1 ? '' : 's'} timed by ear${res.vocal ? ' (vocal pulled out of the beat)' : ''}${res.times ? (res.aligned ? ', then your lyrics laid on it letter by letter' : ' to your lyrics') : ''}.${gaps} Play it back and fix any line's times, or tap instead.`,
+      );
     } catch (e) {
       setMsg((e as Error).message);
     }
@@ -1172,7 +1177,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
                 rows={3}
                 value={lyrics}
                 onChange={(e) => setLyrics(e.target.value)}
-                placeholder="Paste lyrics or lines here, one per line"
+                placeholder="Your lyrics, one line each. Leave empty and Auto timing writes down what it hears (into the captions, not here)"
                 style={{ ...inp, width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
               />
               <div style={rowS}>

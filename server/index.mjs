@@ -15,8 +15,9 @@ import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, st
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { pipeline } from 'node:stream/promises';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { verifyToken } from '@clerk/backend';
 import sharp from 'sharp';
 import webpush from 'web-push';
@@ -9966,6 +9967,7 @@ function alignLyrics(lyrics, heard, duration) {
     else j++;
   const known = times.map((t, i) => (t === null ? -1 : i)).filter((i) => i >= 0);
   if (known.length < Math.max(2, a.length * 0.2)) return null;
+  const heardAt = times.slice(); // only the heard words' times, before the gaps are filled in
   const first = known[0];
   const last = known[known.length - 1];
   for (let i = 0; i < first; i++) times[i] = Math.max(0, times[first] - (first - i) * 0.3);
@@ -9974,11 +9976,11 @@ function alignLyrics(lyrics, heard, duration) {
     const [p, q] = [known[k], known[k + 1]];
     for (let i = p + 1; i < q; i++) times[i] = times[p] + ((times[q] - times[p]) * (i - p)) / (q - p);
   }
-  return times.map((t) => Math.round(t * 100) / 100);
+  return { times: times.map((t) => Math.round(t * 100) / 100), known, heardAt };
 }
 
-async function hear(pcm) {
-  if (process.env.SK_FAKE_WORDS) return JSON.parse(process.env.SK_FAKE_WORDS); // the tests' stand-in for the model
+/** The speech model, loading it the first time (or after a stalled load); a 503 while it isn't ready. */
+async function listener() {
   if (asr && asrSince && Date.now() - asrSince > 10 * 60e3) {
     console.error('Lyric listener: the load stalled for 10 minutes, starting it over');
     asr = null;
@@ -10017,14 +10019,364 @@ async function hear(pcm) {
   const model = await Promise.race([asr.catch(() => null), new Promise((r) => setTimeout(r, 20e3, null))]);
   if (!model)
     fail(503, asrError || 'The lyric listener is getting ready (the first time it downloads its model, a few minutes). Try again shortly.');
-  const out = await model(pcm, {
-    return_timestamps: 'word',
-    chunk_length_s: 30,
-    stride_length_s: 5,
-    language: WHISPER_LANGUAGE,
-    task: 'transcribe',
+  return model;
+}
+
+// The tests' stand-in for the model: SK_FAKE_WORDS is [{ w, t }] over the whole audio; each window gets the words inside it
+let fakeAt = 0;
+const fakeListener = () => (pcm) => {
+  const len = pcm.length / 16000;
+  const words = JSON.parse(process.env.SK_FAKE_WORDS).filter((h) => h.t >= fakeAt && h.t < fakeAt + len);
+  return { chunks: words.map((h) => ({ text: ' ' + h.w, timestamp: [h.t - fakeAt, h.t - fakeAt + 0.2] })) };
+};
+
+/** Whisper stuck in a loop: the same short phrase over and over (text that zips far smaller than speech does, as
+ * OpenAI's check, set higher so a chorus sung four times
+ * in a row is kept), or more words a second than anyone sings. */
+function looped(words, seconds) {
+  if (words.length < 8) return false;
+  const text = words.map((h) => h.w.toLowerCase()).join(' ');
+  return text.length / deflateRawSync(Buffer.from(text)).length > 4 || words.length / Math.max(seconds, 1) > 6;
+}
+
+const WINDOW = 20; // seconds heard at a time: a loop can't run on for long
+const OVERLAP = 2; // heard twice where windows meet, so a word on the line isn't cut in half
+
+/** Every word heard, with its time: window by window, a window that loops heard again more loosely, and dropped
+ * if it still loops. */
+async function hear(pcm, vocal) {
+  const model = process.env.SK_FAKE_WORDS ? fakeListener() : await listener();
+  const rate = 16000;
+  const total = pcm.length / rate;
+  const loudness = (a) => Math.sqrt(a.reduce((n, x) => n + x * x, 0) / Math.max(a.length, 1));
+  const overall = loudness(pcm);
+  const heard = [];
+  let dropped = 0;
+  for (let at = 0; at < total; at += WINDOW) {
+    const end = Math.min(total, at + WINDOW + OVERLAP);
+    const part = pcm.subarray(Math.floor(at * rate), Math.floor(end * rate));
+    // with the vocal on its own, a stretch with next to no voice is an instrumental: nothing to hear (Whisper
+    // would make words up there)
+    if (vocal && loudness(part) < overall * 0.1) continue;
+    const listen = async (loose) => {
+      fakeAt = at;
+      const out = await model(part, {
+        return_timestamps: 'word',
+        language: WHISPER_LANGUAGE,
+        task: 'transcribe',
+        ...(loose ? { do_sample: true, temperature: 0.5, top_k: 20 } : {}),
+      });
+      return (out.chunks || [])
+        .filter((c) => c.text.trim())
+        .map((c) => ({ w: c.text.trim(), t: Math.round((at + (c.timestamp[0] ?? 0)) * 100) / 100 }))
+        .filter((h) => h.t >= at && (h.t < at + WINDOW || end >= total) && h.t <= end); // the overlap belongs to the next window
+    };
+    let words = await listen(false);
+    if (looped(words, end - at)) {
+      words = await listen(true);
+      if (looped(words, end - at)) {
+        console.error(`Lyric listener: ${at}-${Math.round(end)} s kept looping, left out`);
+        words = [];
+        dropped++;
+      }
+    }
+    heard.push(...words);
+  }
+  return { heard, dropped };
+}
+
+// ── Lining up pasted lyrics with the sound (forced alignment): a letter-by-letter speech model (wav2vec2, run on
+// this PC) scores every letter at every 20 ms, and the lyrics are laid along that in order. It can't invent or
+// skip words, and lands each word within about a tenth of a second. Whisper still finds which lines are sung.
+const ALIGN_MODEL = process.env.SK_ALIGN_MODEL || 'Xenova/wav2vec2-base-960h';
+let alignLoad = null;
+let alignFailed = 0;
+
+/** { vocab, run(pcm, at) -> { logp, T, V, step } }, or null when it won't load (then Whisper's times are used). */
+function aligner() {
+  if (process.env.SK_ALIGNER === 'off') return null;
+  if (process.env.SK_FAKE_WORDS) return fakeAligner();
+  if (!alignLoad && Date.now() - alignFailed > 10 * 60e3) {
+    console.log(`Lyric aligner: loading ${ALIGN_MODEL}`);
+    alignLoad = import('@huggingface/transformers')
+      .then(async ({ AutoModelForCTC, AutoTokenizer, Tensor, env }) => {
+        env.cacheDir = join(DATA, 'models');
+        const [model, tokenizer] = await Promise.all([
+          AutoModelForCTC.from_pretrained(ALIGN_MODEL),
+          AutoTokenizer.from_pretrained(ALIGN_MODEL),
+        ]);
+        const v = tokenizer.get_vocab();
+        const vocab = v instanceof Map ? v : new Map(Object.entries(v));
+        console.log('Lyric aligner: ready');
+        return {
+          vocab,
+          async run(pcm) {
+            const rows = [];
+            let V = 0;
+            const PIECE = 20 * 16000; // the model's attention grows with the square of the length: 20 s at a time
+            for (let at = 0; at < pcm.length; at += PIECE) {
+              const part = pcm.slice(at, at + PIECE);
+              if (part.length < 1600) break; // under a tenth of a second: nothing to score
+              const mean = part.reduce((n, x) => n + x, 0) / part.length;
+              const sd = Math.sqrt(part.reduce((n, x) => n + (x - mean) ** 2, 0) / part.length) || 1;
+              for (let i = 0; i < part.length; i++) part[i] = (part[i] - mean) / sd;
+              const { logits } = await model({ input_values: new Tensor('float32', part, [1, part.length]) });
+              const [, T, n] = logits.dims;
+              V = n;
+              const d = logits.data;
+              for (let t = 0; t < T; t++) {
+                const row = new Float32Array(d.buffer, d.byteOffset + t * V * 4, V).slice();
+                let max = -Infinity;
+                for (const x of row) max = Math.max(max, x);
+                let sum = 0;
+                for (const x of row) sum += Math.exp(x - max);
+                const log = max + Math.log(sum);
+                for (let k = 0; k < V; k++) row[k] -= log;
+                rows.push(row);
+              }
+            }
+            const logp = new Float32Array(rows.length * V);
+            rows.forEach((r, t) => logp.set(r, t * V));
+            return { logp, T: rows.length, V, step: 320 / 16000 };
+          },
+        };
+      })
+      .catch((e) => {
+        console.error(`Lyric aligner unavailable (${e.message}), using the listener's times`);
+        alignLoad = null;
+        alignFailed = Date.now();
+        return null;
+      });
+  }
+  return alignLoad;
+}
+
+// The tests' stand-in: every SK_FAKE_WORDS word spelled out a letter every 40 ms from its time, sung 0.05 s
+// later than the listener heard it (so a test can tell whose times came back)
+const FAKE_VOCAB = new Map(['<pad>', '|', ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ'"].map((c, i) => [c, i]));
+const fakeAligner = () => ({
+  vocab: FAKE_VOCAB,
+  run(pcm, at) {
+    const V = FAKE_VOCAB.size;
+    const T = Math.floor(pcm.length / 320);
+    const best = new Uint8Array(T); // blank everywhere but where a word is sung
+    for (const h of JSON.parse(process.env.SK_FAKE_WORDS)) {
+      let f = Math.round((h.t + 0.05 - at) * 50);
+      for (const c of h.w.toUpperCase().replace(/[^A-Z']/g, '') + '|') {
+        if (f >= 0 && f < T) best[f] = FAKE_VOCAB.get(c);
+        f += 2; // a blank after each letter, as the real model gives between two of the same letter
+      }
+    }
+    const logp = new Float32Array(T * V).fill(-10);
+    for (let t = 0; t < T; t++) logp[t * V + best[t]] = 0;
+    return { logp, T, V, step: 0.02 };
+  },
+});
+
+/** Where each word starts, in frames: the words' letters (a word gap between words) laid along the letter scores
+ * by the most likely path, blanks allowed between any two letters. Null if it can't fit. */
+function ctcAlign({ logp, T, V }, words, vocab) {
+  const blank = vocab.get('<pad>') ?? 0;
+  const gap = vocab.get('|');
+  const tokens = [];
+  const wordAt = []; // index in tokens of each word's first letter, or -1 for a word with no letters
+  words.forEach((w, i) => {
+    const letters = [...w.toUpperCase()].map((c) => vocab.get(c)).filter((id) => id !== undefined);
+    if (i && gap !== undefined && letters.length) tokens.push(gap);
+    wordAt.push(letters.length ? tokens.length : -1);
+    tokens.push(...letters);
   });
-  return (out.chunks || []).filter((c) => c.text.trim()).map((c) => ({ w: c.text.trim(), t: c.timestamp[0] ?? 0 }));
+  const L = tokens.length;
+  const S = 2 * L + 1; // blank, letter, blank, letter, ..., blank
+  if (!L || T < L || T * S > 60e6) return null;
+  const label = (s) => (s % 2 ? tokens[(s - 1) >> 1] : blank);
+  let prev = new Float32Array(S).fill(-Infinity);
+  let cur = new Float32Array(S);
+  const back = new Uint8Array(T * S); // 0 stayed, 1 came from the state before, 2 skipped a blank
+  prev[0] = logp[blank];
+  if (S > 1) prev[1] = logp[label(1)];
+  for (let t = 1; t < T; t++) {
+    const row = t * V;
+    // a state can't be reached yet if it's further along than the frames so far allow, or left behind if too far back
+    const lo = Math.max(0, S - 2 * (T - t) - 1);
+    const hi = Math.min(S, 2 * t + 2);
+    cur.fill(-Infinity);
+    for (let s = lo; s < hi; s++) {
+      let best = prev[s];
+      let from = 0;
+      if (s > 0 && prev[s - 1] > best) [best, from] = [prev[s - 1], 1];
+      if (s > 1 && s % 2 && tokens[(s - 1) >> 1] !== tokens[(s - 3) >> 1] && prev[s - 2] > best) [best, from] = [prev[s - 2], 2];
+      cur[s] = best + logp[row + label(s)];
+      back[t * S + s] = from;
+    }
+    [prev, cur] = [cur, prev];
+  }
+  let s = S > 1 && prev[S - 2] > prev[S - 1] ? S - 2 : S - 1;
+  if (!Number.isFinite(prev[s])) return null;
+  const first = new Int32Array(L).fill(-1); // the first frame of each letter
+  for (let t = T - 1; t >= 0; t--) {
+    if (s % 2) first[(s - 1) >> 1] = t;
+    s -= back[t * S + s];
+  }
+  return wordAt.map((k) => (k < 0 ? null : first[k]));
+}
+
+/** Pasted lyrics laid on the sound, for the lines the listener heard; null to keep the listener's times. */
+async function tighten(lyrics, lined, pcm, duration) {
+  const model = await aligner();
+  if (!model) return null;
+  const { times, known, heardAt } = lined;
+  const [a, b] = [known[0], known[known.length - 1]];
+  // the stretch those lines are sung in: from a little before the first heard word to a little after the last
+  const from = Math.max(0, heardAt[a] - 1);
+  const to = Math.min(duration, heardAt[b] + 3);
+  const em = await model.run(pcm.subarray(Math.floor(from * 16000), Math.floor(to * 16000)), from);
+  const starts = ctcAlign(em, lyrics.slice(a, b + 1), model.vocab);
+  if (!starts) return null;
+  const out = times.slice();
+  starts.forEach((f, i) => f !== null && (out[a + i] = Math.round((from + f * em.step) * 100) / 100));
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1]); // in order, words with no letters too
+  // a sanity check against the listener: if the heard words land far from where it heard them, something's off
+  const off = known.map((k) => Math.abs(out[k] - heardAt[k])).sort((x, y) => x - y)[known.length >> 1];
+  if (off > 1.5) {
+    console.error(`Lyric aligner: words landed ${off.toFixed(1)} s from where they were heard, using the listener's times`);
+    return null;
+  }
+  return out;
+}
+
+/** A stretch of a song or clip as raw samples (interleaved when stereo). */
+function decode(song, at, duration, rate, channels, fromClip) {
+  return new Promise((done, bad) => {
+    const ff = spawn(
+      ffmpegPath,
+      [
+        '-nostdin',
+        '-v',
+        'error',
+        '-protocol_whitelist',
+        'file',
+        '-ss',
+        String(at),
+        '-t',
+        String(duration),
+        '-f',
+        song.fmt,
+        '-i',
+        song.abs,
+      ].concat(['-vn', '-ac', String(channels), '-ar', String(rate), '-f', 'f32le', 'pipe:1']),
+      { windowsHide: true },
+    );
+    const parts = [];
+    ff.stdout.on('data', (d) => parts.push(d));
+    ff.on('error', bad);
+    ff.on('close', (c) => {
+      if (c) return bad(new Error(fromClip ? "Couldn't read the clip's sound (does it have any?)" : "Couldn't read the song"));
+      const buf = Buffer.concat(parts);
+      done(new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length - (buf.length % 4))));
+    });
+  });
+}
+
+// ── Vocal splitter: the singing pulled out of the beat (Spleeter, run on this PC, nothing leaves the server)
+// before the listener hears it. Off with SK_SPLITTER=off; SK_SPLITTER_DIR is a folder with vocals.onnx and
+// accompaniment.onnx to use instead of the downloaded ones.
+const SPLITTER_URL = 'https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/';
+let splitterLoad = null;
+let splitterFailed = 0; // when it last failed to start, so every press doesn't try the download again
+
+async function splitterFiles() {
+  if (process.env.SK_SPLITTER_DIR)
+    return {
+      vocals: join(process.env.SK_SPLITTER_DIR, 'vocals.onnx'),
+      accompaniment: join(process.env.SK_SPLITTER_DIR, 'accompaniment.onnx'),
+    };
+  const dir = join(DATA, 'models', 'spleeter-2stems-fp16');
+  await mkdir(dir, { recursive: true });
+  const files = {};
+  for (const stem of ['vocals', 'accompaniment']) {
+    const path = (files[stem] = join(dir, `${stem}.fp16.onnx`));
+    if (existsSync(path)) continue;
+    console.log(`Vocal splitter: downloading ${stem}.fp16.onnx (about 19 MB)`);
+    const res = await fetch(SPLITTER_URL + `${stem}.fp16.onnx`, { signal: AbortSignal.timeout(10 * 60e3) });
+    if (!res.ok) throw new Error(`download failed (${res.status})`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(path + '.part'));
+    await rename(path + '.part', path);
+  }
+  return files;
+}
+
+/** The splitter's thread, started the first time; null when it's off or won't start (then the full mix is heard). */
+function splitter() {
+  if (process.env.SK_SPLITTER === 'off' || (process.env.SK_FAKE_WORDS && !process.env.SK_SPLITTER_DIR)) return null;
+  if (!splitterLoad && Date.now() - splitterFailed > 10 * 60e3)
+    splitterLoad = splitterFiles()
+      .then(
+        (files) =>
+          new Promise((ready, bad) => {
+            const worker = new Worker(new URL('./splitter-worker.mjs', import.meta.url), { workerData: files });
+            worker.once('message', () => ready(worker)); // its first message: the model is loaded
+            worker.on('error', (e) => {
+              console.error('Vocal splitter stopped:', e.message);
+              splitterLoad = null;
+              bad(e);
+            });
+            worker.unref();
+          }),
+      )
+      .then((w) => (console.log('Vocal splitter: ready'), w))
+      .catch((e) => {
+        console.error(`Vocal splitter unavailable (${e.message}), listening to the full mix`);
+        splitterLoad = null;
+        splitterFailed = Date.now();
+        return null;
+      });
+  return splitterLoad;
+}
+
+let splitSeq = 0;
+function splitVocal(worker, left, right) {
+  const id = ++splitSeq;
+  return new Promise((ok, bad) => {
+    const gone = () => bad(new Error('the splitter stopped'));
+    const on = (m) => {
+      if (m.id !== id) return;
+      worker.off('message', on).off('exit', gone);
+      if (m.error) bad(new Error(m.error));
+      else ok(m.vocal);
+    };
+    worker.on('message', on).once('exit', gone);
+    worker.postMessage({ id, left, right }, [left.buffer, right.buffer]);
+  });
+}
+
+/** What the listener hears, as 16 kHz mono: the vocal alone when the splitter runs (kept in the cache, so the
+ * next press on the same stretch skips the split), else the full mix. */
+async function soundFor(song, at, duration, fromClip) {
+  const worker = await splitter();
+  if (worker) {
+    const s = await stat(song.abs);
+    const key = createHash('sha1').update(`${song.abs}|${s.size}|${s.mtimeMs}|vocal|${at}|${duration}`).digest('hex');
+    const out = join(await cacheDir(), key + '.vocal');
+    const kept = await readFile(out).catch(() => null);
+    if (kept) return { pcm: new Float32Array(kept.buffer.slice(kept.byteOffset, kept.byteOffset + kept.length)), vocal: true };
+    try {
+      const both = await decode(song, at, duration, 44100, 2, fromClip);
+      const left = new Float32Array(both.length >> 1);
+      const right = new Float32Array(both.length >> 1);
+      for (let i = 0; i < left.length; i++) [left[i], right[i]] = [both[2 * i], both[2 * i + 1]];
+      const began = Date.now();
+      const pcm = await splitVocal(worker, left, right);
+      console.log(`Vocal splitter: ${Math.round(duration)} s split in ${((Date.now() - began) / 1000).toFixed(1)} s`);
+      await mkdir(dirname(out), { recursive: true });
+      await writeFile(out, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+      return { pcm, vocal: true };
+    } catch (e) {
+      if (/Couldn't read/.test(e.message)) throw e;
+      console.error(`Vocal splitter: couldn't split (${e.message}), listening to the full mix`);
+    }
+  }
+  return { pcm: await decode(song, at, duration, 16000, 1, fromClip), vocal: false };
 }
 
 async function songWords(file, input) {
@@ -10044,56 +10396,31 @@ async function songWords(file, input) {
     .filter((w) => w && w !== '/')
     .slice(0, 2000);
   const job = wordsQueue.then(async () => {
-    // the part under the edit, as 16 kHz mono samples: what the model listens to
-    const pcm = await new Promise((done, bad) => {
-      const ff = spawn(
-        ffmpegPath,
-        [
-          '-nostdin',
-          '-v',
-          'error',
-          '-protocol_whitelist',
-          'file',
-          '-ss',
-          String(songAt),
-          '-t',
-          String(duration),
-          '-f',
-          song.fmt,
-          '-i',
-          song.abs,
-          '-vn',
-          '-ac',
-          '1',
-          '-ar',
-          '16000',
-          '-f',
-          'f32le',
-          'pipe:1',
-        ],
-        { windowsHide: true },
+    const { pcm, vocal } = await soundFor(song, songAt, duration, fromClip);
+    const { heard: all, dropped } = await hear(pcm, vocal);
+    const heard = all.filter((h) => h.t >= 0 && h.t <= duration);
+    if (!heard.length)
+      fail(
+        422,
+        dropped
+          ? `It kept hearing the same line over and over (the beat throws it off), so nothing was kept. Tap the timing instead.`
+          : `No words heard in that part of the ${fromClip ? 'clip' : 'song'}. Tap the timing instead.`,
       );
-      const parts = [];
-      ff.stdout.on('data', (d) => parts.push(d));
-      ff.on('error', bad);
-      ff.on('close', (c) => {
-        const buf = Buffer.concat(parts);
-        if (c) return bad(new Error(fromClip ? "Couldn't read the clip's sound (does it have any?)" : "Couldn't read the song"));
-        done(new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 4)));
-      });
+    if (!lyrics.length) return { heard, times: null, dropped, vocal };
+    const lined = alignLyrics(lyrics, heard, duration);
+    if (!lined)
+      fail(
+        422,
+        `The words heard don't match the lyrics. Check the ${fromClip ? 'clip' : 'song'} part, or clear the lyrics to write down what is said.`,
+      );
+    const tight = await tighten(lyrics, lined, pcm, duration).catch((e) => {
+      console.error(`Lyric aligner: couldn't line them up (${e.message}), using the listener's times`);
+      return null;
     });
-    return hear(new Float32Array(pcm));
+    return { heard, times: tight || lined.times, aligned: !!tight, dropped, vocal };
   });
   wordsQueue = job.catch(() => {});
-  const heard = (await job).filter((h) => h.t >= 0 && h.t <= duration);
-  if (!heard.length) fail(422, `No words heard in that part of the ${fromClip ? 'clip' : 'song'}. Tap the timing instead.`);
-  const times = lyrics.length ? alignLyrics(lyrics, heard, duration) : null;
-  if (lyrics.length && !times)
-    fail(
-      422,
-      `The words heard don't match the lyrics. Check the ${fromClip ? 'clip' : 'song'} part, or clear the lyrics to write down what is said.`,
-    );
-  return { heard, times };
+  return job;
 }
 
 const videoJobs = new Map(); // id -> job (until the server restarts)
