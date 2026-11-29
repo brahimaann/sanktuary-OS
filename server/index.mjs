@@ -10205,7 +10205,7 @@ async function hear(pcm, vocal, limit = () => 4) {
     const part = pcm.subarray(Math.floor(at * rate), Math.floor(end * rate));
     // with the vocal on its own, a stretch with next to no voice is an instrumental: nothing to hear (Whisper
     // would make words up there)
-    if (vocal && loudness(part) < overall * 0.1) continue;
+    if (vocal && loudness(part) < overall * 0.05) continue; // 5%: the cleaner split leaves quiet lines above it
     const listen = async (loose) => {
       fakeAt = at;
       const out = await model(part, {
@@ -10446,65 +10446,109 @@ function decode(song, at, duration, rate, channels, fromClip) {
   });
 }
 
-// ── Vocal splitter: the singing pulled out of the beat (Spleeter, run on this PC, nothing leaves the server)
-// before the listener hears it. Off with SK_SPLITTER=off; SK_SPLITTER_DIR is a folder with vocals.onnx and
-// accompaniment.onnx to use instead of the downloaded ones.
+// ── Vocal splitter: the singing pulled out of the beat (run on this PC, nothing leaves the server) before the
+// listener hears it. UVR MDX-Net Voc_FT, a model made for vocals (cleaner than Spleeter: less beat bleeding
+// through, so quiet lines survive), falling back to Spleeter when it can't be fetched or won't start.
+// SK_SPLITTER=off turns it off, SK_SPLITTER=spleeter keeps Spleeter; SK_SPLITTER_DIR is a folder with vocals.onnx
+// and accompaniment.onnx (Spleeter) to use instead of the downloaded ones.
 const SPLITTER_URL = 'https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/';
+const UVR_MODEL = 'UVR-MDX-NET-Voc_FT.onnx'; // its own stem (stems[0]) is the vocal: Inst models would be the beat
+const UVR_URLS = [
+  `https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/${UVR_MODEL}`,
+  `https://huggingface.co/k2-fsa/sherpa-onnx-models/resolve/main/source-separation-models/${UVR_MODEL}`,
+];
 let splitterLoad = null;
 let splitterFailed = 0; // when it last failed to start, so every press doesn't try the download again
+let splitterKind = 'none'; // which one is running: its vocals are cached apart
 
-async function splitterFiles() {
+async function fetchTo(path, urls, what) {
+  let last;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10 * 60e3) });
+      if (!res.ok) throw new Error(`download failed (${res.status})`);
+      await pipeline(Readable.fromWeb(res.body), createWriteStream(path + '.part'));
+      return await rename(path + '.part', path);
+    } catch (e) {
+      last = e;
+      console.error(`${what}: ${url} failed (${e.message})`);
+    }
+  }
+  throw last;
+}
+
+/** [kind, ...model paths] for the splitter, downloading the models the first time. */
+async function splitterFiles(kind) {
   if (process.env.SK_SPLITTER_DIR)
-    return {
-      vocals: join(process.env.SK_SPLITTER_DIR, 'vocals.onnx'),
-      accompaniment: join(process.env.SK_SPLITTER_DIR, 'accompaniment.onnx'),
-    };
+    return ['spleeter', join(process.env.SK_SPLITTER_DIR, 'vocals.onnx'), join(process.env.SK_SPLITTER_DIR, 'accompaniment.onnx')];
+  if (kind === 'uvr') {
+    const dir = join(DATA, 'models', 'uvr');
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, UVR_MODEL);
+    if (!existsSync(path)) {
+      console.log(`Vocal splitter: downloading ${UVR_MODEL} (about 64 MB)`);
+      stage('Downloading the vocal splitter (first time only, about 64 MB)');
+      await fetchTo(path, UVR_URLS, 'Vocal splitter');
+    }
+    return ['uvr', path];
+  }
   const dir = join(DATA, 'models', 'spleeter-2stems-fp16');
   await mkdir(dir, { recursive: true });
-  const files = {};
+  const files = [];
   for (const stem of ['vocals', 'accompaniment']) {
-    const path = (files[stem] = join(dir, `${stem}.fp16.onnx`));
+    const path = join(dir, `${stem}.fp16.onnx`);
+    files.push(path);
     if (existsSync(path)) continue;
     console.log(`Vocal splitter: downloading ${stem}.fp16.onnx (about 19 MB)`);
     stage('Downloading the vocal splitter (first time only, about 38 MB)');
-    const res = await fetch(SPLITTER_URL + `${stem}.fp16.onnx`, { signal: AbortSignal.timeout(10 * 60e3) });
-    if (!res.ok) throw new Error(`download failed (${res.status})`);
-    await pipeline(Readable.fromWeb(res.body), createWriteStream(path + '.part'));
-    await rename(path + '.part', path);
+    await fetchTo(path, [SPLITTER_URL + `${stem}.fp16.onnx`], 'Vocal splitter');
   }
-  return files;
+  return ['spleeter', ...files];
 }
 
-/** The splitter's thread, started the first time; null when it's off or won't start (then the full mix is heard). */
+/** A splitter process for these models, once it has loaded them. */
+function startSplitter(args) {
+  return new Promise((ready, bad) => {
+    const worker = fork(fileURLToPath(new URL('./splitter-worker.mjs', import.meta.url)), args, {
+      serialization: 'advanced', // the samples go across as typed arrays, not JSON
+      windowsHide: true,
+    });
+    worker.once('message', () => ready(worker)); // its first message: the model is loaded
+    worker.on('exit', (code) => {
+      if (splitterLoad && code) console.error(`Vocal splitter stopped (exit ${code})`);
+      splitterLoad = null;
+      bad(new Error(`the splitter stopped (exit ${code})`));
+    });
+    worker.on('error', (e) => console.error('Vocal splitter:', e.message));
+    worker.unref();
+    worker.channel?.unref();
+  });
+}
+
+/** The splitter's process, started the first time; null when it's off or won't start (then the full mix is heard). */
 function splitter() {
   if (process.env.SK_SPLITTER === 'off' || (process.env.SK_FAKE_WORDS && !process.env.SK_SPLITTER_DIR)) return null;
-  if (!splitterLoad && Date.now() - splitterFailed > 10 * 60e3)
-    splitterLoad = splitterFiles()
-      .then(
-        (files) =>
-          new Promise((ready, bad) => {
-            const worker = fork(fileURLToPath(new URL('./splitter-worker.mjs', import.meta.url)), [files.vocals, files.accompaniment], {
-              serialization: 'advanced', // the samples go across as typed arrays, not JSON
-              windowsHide: true,
-            });
-            worker.once('message', () => ready(worker)); // its first message: the model is loaded
-            worker.on('exit', (code) => {
-              if (splitterLoad && code) console.error(`Vocal splitter stopped (exit ${code})`);
-              splitterLoad = null;
-              bad(new Error(`the splitter stopped (exit ${code})`));
-            });
-            worker.on('error', (e) => console.error('Vocal splitter:', e.message));
-            worker.unref();
-            worker.channel?.unref();
-          }),
-      )
-      .then((w) => (console.log('Vocal splitter: ready'), w))
+  if (!splitterLoad && Date.now() - splitterFailed > 10 * 60e3) {
+    const tryKind = async (kind) => {
+      const args = await splitterFiles(kind);
+      const w = await startSplitter(args);
+      splitterKind = args[0];
+      console.log(`Vocal splitter: ready (${args[0]})`);
+      return w;
+    };
+    splitterLoad = (process.env.SK_SPLITTER === 'spleeter' ? tryKind('spleeter') : tryKind('uvr'))
+      .catch((e) => {
+        if (process.env.SK_SPLITTER === 'spleeter' || process.env.SK_SPLITTER_DIR) throw e;
+        console.error(`Vocal splitter: UVR unavailable (${e.message}), using Spleeter`);
+        return tryKind('spleeter');
+      })
       .catch((e) => {
         console.error(`Vocal splitter unavailable (${e.message}), listening to the full mix`);
         splitterLoad = null;
         splitterFailed = Date.now();
         return null;
       });
+  }
   return splitterLoad;
 }
 
@@ -10547,7 +10591,8 @@ const SPLIT_PIECE = 60; // seconds decoded and split at a time
 /** The whole file's vocal (16 kHz mono, raw samples) in the cache, split once per song: moving "Clip from" or the
  * edit's length only reads a different part of it. Null for a file too long to split whole. */
 async function wholeVocal(worker, song, fromClip) {
-  const out = join(await cacheDir(), (await fingerprint(song.abs)) + '.vocal');
+  // per splitter: a cleaner one's vocal isn't mixed up with the old one's
+  const out = join(await cacheDir(), `${await fingerprint(song.abs)}${splitterKind === 'spleeter' ? '' : '.' + splitterKind}.vocal`);
   if (existsSync(out)) return out;
   await mkdir(dirname(out), { recursive: true });
   const part = `${out}.${process.pid}.part`;
