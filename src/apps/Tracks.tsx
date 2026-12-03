@@ -293,12 +293,12 @@ const TracksApp: React.FC = () => {
   const { profiles } = useProfiles();
   const [ready, setReady] = useState<Readiness | null>(null);
   const [readyOpen, setReadyOpen] = useState(false);
-  // Guided path on by default; hiding it is remembered in this browser
+  // Guided path off unless turned on (⋯ menu); the choice is remembered in this browser
   const [guided, setGuided] = useState(() => {
     try {
-      return localStorage.getItem('sk_studio_guided') !== 'off';
+      return localStorage.getItem('sk_studio_guided') === 'on';
     } catch {
-      return true;
+      return false;
     }
   });
   const guide = (on: boolean) => {
@@ -580,9 +580,6 @@ const TracksApp: React.FC = () => {
                 <MenuItem on={view === 'songs'} onClick={() => setView('songs')}>
                   All songs
                 </MenuItem>
-                <MenuItem on={view === 'verses'} onClick={() => setView('verses')}>
-                  Open verses
-                </MenuItem>
                 <MenuItem on={view === 'content'} onClick={() => setView('content')}>
                   Footage
                 </MenuItem>
@@ -602,13 +599,11 @@ const TracksApp: React.FC = () => {
                 >
                   {view === 'songs' ? 'Covers' : 'All songs'}
                 </button>
-                <button
-                  style={{ ...button, ...(view === 'verses' ? { border: '2px inset #fff', fontWeight: 700 } : {}) }}
-                  onClick={() => setView((v) => (v === 'verses' ? '' : 'verses'))}
-                  title="Songs with an open verse: hop on, send a take, the poster picks one"
-                >
-                  {view === 'verses' ? 'Covers' : 'Open verses'}
-                </button>
+                {view === 'verses' && (
+                  <button style={{ ...button, border: '2px inset #fff', fontWeight: 700 }} onClick={() => setView('')}>
+                    Covers
+                  </button>
+                )}
                 <button
                   style={{ ...button, ...(view === 'content' ? { border: '2px inset #fff', fontWeight: 700 } : {}) }}
                   onClick={() => setView((v) => (v === 'content' ? '' : 'content'))}
@@ -619,11 +614,6 @@ const TracksApp: React.FC = () => {
               </>
             )}
           </>
-        )}
-        {release && tracks.some((t) => t.bounce) && (
-          <button style={button} onClick={() => playAll(tracks.map((t) => t.id))} title="Play every song with a bounce, in order">
-            ▶ Play all
-          </button>
         )}
         {isPlaylist && !listenOnly && (
           <button style={button} onClick={() => setSharing(true)} title="Who can see this playlist, and who can edit it">
@@ -658,42 +648,7 @@ const TracksApp: React.FC = () => {
             >
               <IconLabel icon="plus">Add songs...</IconLabel>
             </button>
-            {ready && (
-              <button
-                style={{ ...button, color: ready.ready < ready.of ? '#a00000' : '#006000' }}
-                onClick={() => setReadyOpen(true)}
-                title="Everything it needs before it goes to your distributor"
-              >
-                Ready? {ready.ready}/{ready.of}
-              </button>
-            )}
-            <span style={{ flex: 1, minWidth: 0, display: 'flex', gap: 4, alignItems: 'center', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-              {!narrow && (
-                <button
-                  style={{ ...button, ...(details ? { border: '2px inset #fff' } : {}) }}
-                  onClick={() => setDetails((d) => !d)}
-                  title="Kind, artists, writers and out date"
-                >
-                  {release.kind}
-                  {release.date
-                    ? ` · out ${new Date(`${release.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-                    : ''}{' '}
-                  ▾
-                </button>
-              )}
-              {!narrow && <ArtistLinks names={release.artist || ''} />}
-            </span>
-            {narrow ? null : release.folder ? (
-              <button style={button} title={`Open ${release.folder.path}`} onClick={openFolder}>
-                <IconLabel icon="external">Folder</IconLabel>
-              </button>
-            ) : (
-              ownsIt && (
-                <button style={button} onClick={() => setLinking(true)} title="Point this project at a folder: its files fill the songs in">
-                  <IconLabel icon="link">Folder...</IconLabel>
-                </button>
-              )
-            )}
+            <span style={{ flex: 1 }} />
             {!narrow && (
               <button style={button} onClick={() => setSharing(true)} title="The project's owners, and who can see, edit or only listen">
                 {release.members ? `🔒 ${release.members.length + 1}` : 'Everyone'}
@@ -711,27 +666,29 @@ const TracksApp: React.FC = () => {
               </button>
             )}
             <MoreMenu title="More: add a track or files, scan, campaign, public page">
+              <MenuItem on={details} onClick={() => setDetails((d) => !d)}>
+                Details (kind, artists, writers, out date)
+              </MenuItem>
+              {ready && (
+                <MenuItem onClick={() => setReadyOpen(true)} title="Everything it needs before it goes to your distributor">
+                  Ready to release? {ready.ready}/{ready.of}
+                </MenuItem>
+              )}
+              {release.folder ? (
+                <MenuItem icon="external" onClick={openFolder}>
+                  Open the folder
+                </MenuItem>
+              ) : (
+                ownsIt && (
+                  <MenuItem icon="link" onClick={() => setLinking(true)}>
+                    Link a folder...
+                  </MenuItem>
+                )
+              )}
               {narrow && (
-                <>
-                  <MenuItem on={details} onClick={() => setDetails((d) => !d)}>
-                    {release.kind}
-                    {release.date ? ` · out ${release.date.slice(5)}` : ''}: details
-                  </MenuItem>
-                  {release.folder ? (
-                    <MenuItem icon="external" onClick={openFolder}>
-                      Open the folder
-                    </MenuItem>
-                  ) : (
-                    ownsIt && (
-                      <MenuItem icon="link" onClick={() => setLinking(true)}>
-                        Link a folder...
-                      </MenuItem>
-                    )
-                  )}
-                  <MenuItem onClick={() => setSharing(true)}>
-                    Who's on it ({release.members ? `${release.members.length + 1} people` : 'everyone'})...
-                  </MenuItem>
-                </>
+                <MenuItem onClick={() => setSharing(true)}>
+                  Who's on it ({release.members ? `${release.members.length + 1} people` : 'everyone'})...
+                </MenuItem>
               )}
               <MenuItem icon="note" onClick={addTrack}>
                 Add track (no file yet)...
@@ -902,100 +859,37 @@ const TracksApp: React.FC = () => {
           />
         ) : (
           <div style={{ ...listBox, flex: track && !narrow ? '0 0 42%' : 1 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  {['#', 'Title', 'Status', 'BPM', 'Key', 'Due', ''].map((h) => (
-                    <th key={h} style={th}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {tracks.map((t, i) => (
-                  <tr
-                    key={t.id}
-                    onClick={() => setTrackId(t.id === trackId ? null : t.id)}
-                    style={t.id === trackId ? { background: '#000', color: '#fff' } : undefined}
-                  >
-                    <td style={td}>{isPlaylist ? i + 1 : t.n}</td>
-                    <td style={{ ...td, fontWeight: 700 }}>
-                      {t.id === nowId ? '🔊 ' : ''}
-                      {t.title}
-                      {t.bounce ? ' ♪' : ''}
-                      {isPlaylist && <span style={{ fontWeight: 400, opacity: 0.7 }}> · {releaseOf(t)?.title}</span>}
-                    </td>
-                    <td style={td}>
-                      <StatusChip s={t.status} />
-                    </td>
-                    <td style={td}>{t.bpm}</td>
-                    <td style={td}>{t.key}</td>
-                    <td
-                      style={{
-                        ...td,
-                        color: t.deadline && daysUntil(t.deadline) <= 3 && t.status !== 'Done' && t.id !== trackId ? '#a00000' : undefined,
-                      }}
-                    >
-                      {t.deadline ? due(t.deadline) : ''}
-                    </td>
-                    <td style={{ ...td, padding: '1px 4px' }} onClick={(e) => e.stopPropagation()}>
-                      {t.bounce && (
-                        <>
-                          <button
-                            style={rowButton}
-                            title="Play from here"
-                            onClick={() =>
-                              playAll(
-                                tracks.map((x) => x.id),
-                                t.id,
-                              )
-                            }
-                          >
-                            ▶
-                          </button>
-                          <button style={rowButton} title="Play after the current song" onClick={() => addNext(t.id)}>
-                            + Next up
-                          </button>
-                        </>
-                      )}
-                      {isPlaylist && !listenOnly && (
-                        <button
-                          style={rowButton}
-                          title="Take it off this playlist (the song itself stays)"
-                          onClick={() =>
-                            run(() =>
-                              api(`/api/tracks/release/${release.id}`, {
-                                method: 'PATCH',
-                                body: JSON.stringify({ items: (release.items || []).filter((x) => x !== t.id) }),
-                              }),
-                            )
-                          }
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!tracks.length && (
-                  <tr>
-                    <td style={td} colSpan={7}>
-                      {isPlaylist ? (
-                        <>
-                          No songs yet. Open a song in any project and pick this playlist under <b>Add to playlist</b>.
-                        </>
-                      ) : (
-                        <>
-                          No tracks yet. Click <b>Add track...</b>
-                          {release.folder ? ', or drop bounces here ("03 Song v2.wav" becomes track 3).' : ''}
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+            <ProjectPlayer
+              release={release}
+              tracks={tracks}
+              isPlaylist={isPlaylist}
+              listenOnly={listenOnly}
+              nowId={nowId}
+              openId={trackId}
+              releaseOf={releaseOf}
+              onPlay={(start, shuffle) => {
+                const ids = tracks.map((x) => x.id);
+                if (!shuffle) return playAll(ids, start);
+                const mixed = [...ids].sort(() => Math.random() - 0.5);
+                playAll(
+                  mixed,
+                  mixed.find((i) => byId.get(i)?.bounce),
+                );
+              }}
+              onNext={addNext}
+              onOpen={(id) => setTrackId(id === trackId ? null : id)}
+              onRemove={(id) =>
+                run(() =>
+                  api(`/api/tracks/release/${release.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ items: (release.items || []).filter((x) => x !== id) }),
+                  }),
+                )
+              }
+              onAdd={() => songPicker.current?.click()}
+              onDetails={!listenOnly && !isPlaylist ? () => setDetails((d) => !d) : undefined}
+              compact={!!track || narrow}
+            />
             {!isPlaylist && (
               <ProjectFootage
                 release={release}
@@ -1268,6 +1162,204 @@ const Library: React.FC<{
           </button>
         );
       })}
+    </div>
+  );
+};
+
+/** A song's artists from its credits ("Artists: a, b"), else the project's. */
+const artistsOf = (t: Track, r?: Release) => t.credits?.match(/^Artists?:\s*(.+)$/im)?.[1].trim() || r?.artist || '';
+
+/** A project the way a streaming app shows an album: the cover, the title, Play and Shuffle, then the songs.
+ * Tapping a song plays it from there; "Song" opens its page (versions, notes, links). */
+const ProjectPlayer: React.FC<{
+  release: Release;
+  tracks: Track[];
+  isPlaylist: boolean;
+  listenOnly: boolean;
+  nowId: string | null;
+  openId: string | null;
+  releaseOf: (t: Track) => Release;
+  onPlay: (start?: string, shuffle?: boolean) => void;
+  onNext: (id: string) => void;
+  onOpen: (id: string) => void;
+  onRemove: (id: string) => void;
+  onAdd: () => void;
+  onDetails?: () => void;
+  compact: boolean;
+}> = ({
+  release: r,
+  tracks,
+  isPlaylist,
+  listenOnly,
+  nowId,
+  openId,
+  releaseOf,
+  onPlay,
+  onNext,
+  onOpen,
+  onRemove,
+  onAdd,
+  onDetails,
+  compact,
+}) => {
+  const { getToken } = useAuth();
+  const [token, setToken] = useState('');
+  useEffect(() => {
+    getToken().then((x) => setToken(x || ''));
+  }, [getToken]);
+  const cover = r.cover && token ? `${fileUrl(r.cover.space, r.cover.path.split('/'))}?thumb&t=${token}` : '';
+  const playable = tracks.filter((t) => t.bounce).length;
+  const size = compact ? 72 : 140;
+  const year = r.date ? new Date(`${r.date}T12:00:00`) : null;
+  const big: React.CSSProperties = { ...button, fontWeight: 700, fontSize: 13, padding: '4px 14px' };
+  return (
+    <div>
+      <style>{`.sk-song:hover{background:rgba(128,128,128,.18)} .sk-song .sk-hov{display:none} .sk-song:hover .sk-hov{display:inline} .sk-song:hover .sk-num{display:none}`}</style>
+      <div
+        style={{
+          display: 'flex',
+          gap: compact ? 10 : 16,
+          padding: compact ? 8 : 14,
+          alignItems: 'flex-end',
+          borderBottom: '1px solid #000',
+        }}
+      >
+        <div
+          style={{
+            width: size,
+            height: size,
+            flex: 'none',
+            border: '1px solid #000',
+            background: cover ? `#000 url("${cover}") center / cover` : '#000',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: size / 2.6,
+            fontWeight: 700,
+          }}
+        >
+          {!cover && (isPlaylist ? '♫' : r.title.slice(0, 1).toUpperCase())}
+        </div>
+        <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: compact ? 2 : 4 }}>
+          <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 1, opacity: 0.75 }}>
+            {r.kind === 'Folder' ? 'Songs' : r.kind}
+            {year
+              ? ` · ${year > new Date() ? 'out ' + year.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : year.getFullYear()}`
+              : ''}
+          </span>
+          <b style={{ fontSize: compact ? 16 : 24, lineHeight: 1.1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {r.title}
+          </b>
+          {!isPlaylist && r.artist && (
+            <span style={{ overflow: 'hidden', whiteSpace: 'nowrap' }}>
+              <ArtistLinks names={r.artist} />
+            </span>
+          )}
+          <span style={{ opacity: 0.75 }}>
+            {tracks.length} song{tracks.length === 1 ? '' : 's'}
+            {playable < tracks.length ? ` · ${playable} to play` : ''}
+            {onDetails && (
+              <>
+                {' · '}
+                <a href="#" onClick={(e) => (e.preventDefault(), onDetails())} style={{ color: 'inherit' }}>
+                  details
+                </a>
+              </>
+            )}
+          </span>
+          <div style={{ display: 'flex', gap: 6, marginTop: compact ? 2 : 6, flexWrap: 'wrap' }}>
+            <button style={big} disabled={!playable} onClick={() => onPlay()} title="Play every song, in order">
+              ▶ Play
+            </button>
+            <button style={big} disabled={playable < 2} onClick={() => onPlay(undefined, true)} title="Play every song in a random order">
+              ⤮ Shuffle
+            </button>
+          </div>
+        </div>
+      </div>
+      {tracks.map((t, i) => {
+        const playing = t.id === nowId;
+        const by = isPlaylist ? releaseOf(t)?.title : artistsOf(t, r);
+        return (
+          <div
+            key={t.id}
+            className="sk-song"
+            onClick={() => (t.bounce ? onPlay(t.id) : onOpen(t.id))}
+            title={t.bounce ? `Play ${t.title}` : `${t.title} has no bounce yet: open it`}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '6px 8px',
+              cursor: 'pointer',
+              borderBottom: '1px solid rgba(128,128,128,.25)',
+              ...(t.id === openId ? { outline: '1px solid #000', outlineOffset: -1 } : {}),
+            }}
+          >
+            <span style={{ width: 22, textAlign: 'right', flex: 'none', opacity: t.bounce ? 1 : 0.5 }}>
+              {playing ? (
+                '🔊'
+              ) : (
+                <>
+                  <span className="sk-num">{isPlaylist ? i + 1 : t.n}</span>
+                  <span className="sk-hov">{t.bounce ? '▶' : '·'}</span>
+                </>
+              )}
+            </span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+              <b
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  textDecoration: playing ? 'underline' : undefined,
+                }}
+              >
+                {t.title}
+              </b>
+              <span style={{ fontSize: 10, opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {by || (t.bounce ? '' : 'No bounce yet')}
+                {t.earlier?.length ? `${by ? ' · ' : ''}${t.earlier.length + 1} versions` : ''}
+              </span>
+            </span>
+            {t.status !== 'Done' && !compact && <StatusChip s={t.status} />}
+            <span style={{ display: 'flex', gap: 2, flex: 'none' }} onClick={(e) => e.stopPropagation()}>
+              {t.bounce && !compact && (
+                <button style={rowButton} title="Play after the current song" onClick={() => onNext(t.id)}>
+                  + Next up
+                </button>
+              )}
+              <button style={rowButton} title="Its versions, notes, links and credits" onClick={() => onOpen(t.id)}>
+                Song ›
+              </button>
+              {isPlaylist && !listenOnly && (
+                <button style={rowButton} title="Take it off this playlist (the song itself stays)" onClick={() => onRemove(t.id)}>
+                  ✕
+                </button>
+              )}
+            </span>
+          </div>
+        );
+      })}
+      {!tracks.length && (
+        <div style={{ padding: 16 }}>
+          {isPlaylist ? (
+            <>
+              No songs yet. Open a song in any project and pick this playlist under <b>Add to playlist</b>.
+            </>
+          ) : listenOnly ? (
+            'No songs here yet.'
+          ) : (
+            <>
+              No songs yet. Drop your bounces here or{' '}
+              <button style={button} onClick={onAdd}>
+                Add songs...
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -1849,7 +1941,7 @@ const TrackPage: React.FC<{
   useEffect(() => {
     if (!focus) return;
     if (focus.where === 'bmi') return setBmiOpen(true);
-    page.current?.querySelector(`[data-step="${focus.where}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => page.current?.querySelector(`[data-step="${focus.where}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }, [focus]);
   const media = useRef<HTMLMediaElement | null>(null);
   useEffect(() => setComparing(null), [t.id, t.bounce?.path]);
@@ -2206,142 +2298,167 @@ const TrackPage: React.FC<{
         )}
       </Section>
 
-      <Section title="Project and stems">
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ minWidth: 48 }}>Project</span>
-          {t.project ? (
-            <>
-              <span style={{ flex: 1 }}>
-                <b>{t.project.path.split('/').pop()}</b>
-                {project && (
-                  <span style={{ color: '#444' }}>
-                    {' '}
-                    · {project.kind} ·{' '}
-                    {project.lock ? `🔒 checked out by ${project.lock.user}` : project.turn ? `${project.turn.user}'s turn` : 'free'}
-                  </span>
-                )}
-              </span>
-              <button style={button} onClick={() => openFolder(t.project!)}>
-                <IconLabel icon="external">Open</IconLabel>
-              </button>
-            </>
-          ) : (
-            <span style={{ flex: 1, color: '#666' }}>none</span>
-          )}
-          <button style={button} onClick={() => setPicking('project')}>
-            {t.project ? 'Change...' : 'Choose...'}
-          </button>
-        </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ minWidth: 48 }}>Stems</span>
-          <span style={{ flex: 1 }}>{t.stems ? <b>{t.stems.path.split('/').pop()}</b> : <span style={{ color: '#666' }}>none</span>}</span>
-          {t.stems && (
-            <button style={button} onClick={() => openFolder(t.stems!)}>
-              <IconLabel icon="external">Open</IconLabel>
-            </button>
-          )}
-          {t.stems && (
-            <button
-              style={button}
-              onClick={syncKit}
-              title="A 30-day download link to the stems plus the song's facts and splits, to paste into a sync pitch"
-            >
-              Copy sync kit
-            </button>
-          )}
-          <button style={button} onClick={() => setPicking('stems')}>
-            {t.stems ? 'Change...' : 'Choose...'}
-          </button>
-        </div>
+      <Section title="Credits">
+        <textarea
+          rows={3}
+          style={{ ...input, width: '100%', resize: 'vertical' }}
+          placeholder="Produced by..., vocals..., mixed by..."
+          {...text('credits')}
+        />
       </Section>
-
-      <Section title="Footage">
-        <ContentList
-          items={t.content || []}
-          onSave={(content) => save({ content })}
-          folder={release.folder}
-          canApprove={!!me && (me.admin || release.owner === me.username || !!release.owners?.includes(me.username))}
+      <Section title="Ideas">
+        <textarea
+          rows={4}
+          style={{ ...input, width: '100%', resize: 'vertical' }}
+          placeholder="Lyrics, ideas, what's left to do..."
+          {...text('notes')}
         />
       </Section>
 
-      <Section title="Public page">
-        <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <input type="checkbox" checked={!!t.onPage} onChange={(e) => save({ onPage: e.target.checked })} />
-          Show on the release's public page (title, credits, links)
-        </label>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', opacity: t.onPage ? 1 : 0.5 }}>
-          <label style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-            <input
-              type="checkbox"
-              disabled={!t.onPage || !t.bounce}
-              checked={t.previewAt !== null && t.previewAt !== undefined}
-              onChange={(e) => save({ previewAt: e.target.checked ? 30 : null })}
-            />
-            30-second preview, starting at
-          </label>
-          <input
-            key={t.previewAt ?? 'none'}
-            style={{ ...input, width: 52 }}
-            disabled={t.previewAt === null || t.previewAt === undefined}
-            defaultValue={mmss(t.previewAt ?? 30)}
-            onBlur={(e) => {
-              const v = seconds(e.target.value);
-              if (v === null) setMsg('Preview start looks like 1:15');
-              else if (v !== t.previewAt) save({ previewAt: v });
-            }}
-            title="Minutes:seconds into the bounce"
-          />
-          {!t.bounce && <span style={{ color: '#666' }}>(needs a bounce)</span>}
-        </div>
-        <div style={{ color: '#555' }}>Visitors only ever hear the 30 seconds; the bounce itself stays private.</div>
-      </Section>
-
-      <Section title="Links">
-        {LINKS.map(([k, label]) => (
-          <div key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <span style={{ minWidth: 70 }}>{label}</span>
-            <input
-              style={{ ...input, flex: 1 }}
-              placeholder="https://..."
-              value={draft.links[k] || ''}
-              onChange={(e) => setDraft({ ...draft, links: { ...draft.links, [k]: e.target.value } })}
-              onBlur={() => (draft.links[k] || '') !== (t.links[k] || '') && save({ links: draft.links })}
-            />
-            {t.links[k] && (
-              <a href={t.links[k]} target="_blank" rel="noopener noreferrer" style={{ ...button, textDecoration: 'none', color: '#000' }}>
-                <IconLabel icon="external">Open</IconLabel>
-              </a>
+      {/* The listening comes first; what a release needs (stems, footage, links, BMI, splits) waits in here */}
+      <details open={focus ? true : undefined} style={{ marginTop: 6 }}>
+        <summary style={{ fontWeight: 700, cursor: 'pointer', padding: '4px 0' }}>
+          Release details: stems, footage, links, public page, BMI, splits
+        </summary>
+        <Section title="Project and stems">
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ minWidth: 48 }}>Project</span>
+            {t.project ? (
+              <>
+                <span style={{ flex: 1 }}>
+                  <b>{t.project.path.split('/').pop()}</b>
+                  {project && (
+                    <span style={{ color: '#444' }}>
+                      {' '}
+                      · {project.kind} ·{' '}
+                      {project.lock ? `🔒 checked out by ${project.lock.user}` : project.turn ? `${project.turn.user}'s turn` : 'free'}
+                    </span>
+                  )}
+                </span>
+                <button style={button} onClick={() => openFolder(t.project!)}>
+                  <IconLabel icon="external">Open</IconLabel>
+                </button>
+              </>
+            ) : (
+              <span style={{ flex: 1, color: '#666' }}>none</span>
             )}
+            <button style={button} onClick={() => setPicking('project')}>
+              {t.project ? 'Change...' : 'Choose...'}
+            </button>
           </div>
-        ))}
-      </Section>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ minWidth: 48 }}>Stems</span>
+            <span style={{ flex: 1 }}>
+              {t.stems ? <b>{t.stems.path.split('/').pop()}</b> : <span style={{ color: '#666' }}>none</span>}
+            </span>
+            {t.stems && (
+              <button style={button} onClick={() => openFolder(t.stems!)}>
+                <IconLabel icon="external">Open</IconLabel>
+              </button>
+            )}
+            {t.stems && (
+              <button
+                style={button}
+                onClick={syncKit}
+                title="A 30-day download link to the stems plus the song's facts and splits, to paste into a sync pitch"
+              >
+                Copy sync kit
+              </button>
+            )}
+            <button style={button} onClick={() => setPicking('stems')}>
+              {t.stems ? 'Change...' : 'Choose...'}
+            </button>
+          </div>
+        </Section>
 
-      <Section title="BMI registration" step="bmi">
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span>{bmiStatus(t.bmi)}</span>
-          <button style={button} onClick={() => setBmiOpen(true)}>
-            BMI sheet...
-          </button>
-        </div>
-      </Section>
-      <Section title={<Term>Explicit</Term>} step="explicit">
-        <div style={{ display: 'flex', gap: 12 }}>
-          {([false, true] as const).map((v) => (
-            <label key={String(v)} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-              <input type="radio" checked={t.explicit === v} onChange={() => save({ explicit: v })} />
-              {v ? 'Explicit' : 'Clean'}
+        <Section title="Footage">
+          <ContentList
+            items={t.content || []}
+            onSave={(content) => save({ content })}
+            folder={release.folder}
+            canApprove={!!me && (me.admin || release.owner === me.username || !!release.owners?.includes(me.username))}
+          />
+        </Section>
+
+        <Section title="Public page">
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input type="checkbox" checked={!!t.onPage} onChange={(e) => save({ onPage: e.target.checked })} />
+            Show on the release's public page (title, credits, links)
+          </label>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', opacity: t.onPage ? 1 : 0.5 }}>
+            <label style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                disabled={!t.onPage || !t.bounce}
+                checked={t.previewAt !== null && t.previewAt !== undefined}
+                onChange={(e) => save({ previewAt: e.target.checked ? 30 : null })}
+              />
+              30-second preview, starting at
             </label>
+            <input
+              key={t.previewAt ?? 'none'}
+              style={{ ...input, width: 52 }}
+              disabled={t.previewAt === null || t.previewAt === undefined}
+              defaultValue={mmss(t.previewAt ?? 30)}
+              onBlur={(e) => {
+                const v = seconds(e.target.value);
+                if (v === null) setMsg('Preview start looks like 1:15');
+                else if (v !== t.previewAt) save({ previewAt: v });
+              }}
+              title="Minutes:seconds into the bounce"
+            />
+            {!t.bounce && <span style={{ color: '#666' }}>(needs a bounce)</span>}
+          </div>
+          <div style={{ color: '#555' }}>Visitors only ever hear the 30 seconds; the bounce itself stays private.</div>
+        </Section>
+
+        <Section title="Links">
+          {LINKS.map(([k, label]) => (
+            <div key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span style={{ minWidth: 70 }}>{label}</span>
+              <input
+                style={{ ...input, flex: 1 }}
+                placeholder="https://..."
+                value={draft.links[k] || ''}
+                onChange={(e) => setDraft({ ...draft, links: { ...draft.links, [k]: e.target.value } })}
+                onBlur={() => (draft.links[k] || '') !== (t.links[k] || '') && save({ links: draft.links })}
+              />
+              {t.links[k] && (
+                <a href={t.links[k]} target="_blank" rel="noopener noreferrer" style={{ ...button, textDecoration: 'none', color: '#000' }}>
+                  <IconLabel icon="external">Open</IconLabel>
+                </a>
+              )}
+            </div>
           ))}
-          {(t.explicit === undefined || t.explicit === null) && <span style={{ color: '#a00000' }}>Distributors ask for this.</span>}
-        </div>
-      </Section>
-      <MasterSplits
-        track={t}
-        me={me?.username || ''}
-        save={save}
-        signOff={() => api(`/api/tracks/track/${t.id}?signoff`, { method: 'POST' }).then(onChange, (e) => setMsg((e as Error).message))}
-      />
-      <Registrations track={t} save={save} />
+        </Section>
+
+        <Section title="BMI registration" step="bmi">
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>{bmiStatus(t.bmi)}</span>
+            <button style={button} onClick={() => setBmiOpen(true)}>
+              BMI sheet...
+            </button>
+          </div>
+        </Section>
+        <Section title={<Term>Explicit</Term>} step="explicit">
+          <div style={{ display: 'flex', gap: 12 }}>
+            {([false, true] as const).map((v) => (
+              <label key={String(v)} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+                <input type="radio" checked={t.explicit === v} onChange={() => save({ explicit: v })} />
+                {v ? 'Explicit' : 'Clean'}
+              </label>
+            ))}
+            {(t.explicit === undefined || t.explicit === null) && <span style={{ color: '#a00000' }}>Distributors ask for this.</span>}
+          </div>
+        </Section>
+        <MasterSplits
+          track={t}
+          me={me?.username || ''}
+          save={save}
+          signOff={() => api(`/api/tracks/track/${t.id}?signoff`, { method: 'POST' }).then(onChange, (e) => setMsg((e as Error).message))}
+        />
+        <Registrations track={t} save={save} />
+      </details>
       {bmiOpen && (
         <BmiSheet
           track={t}
@@ -2359,23 +2476,6 @@ const TrackPage: React.FC<{
           }}
         />
       )}
-
-      <Section title="Credits">
-        <textarea
-          rows={3}
-          style={{ ...input, width: '100%', resize: 'vertical' }}
-          placeholder="Produced by..., vocals..., mixed by..."
-          {...text('credits')}
-        />
-      </Section>
-      <Section title="Ideas">
-        <textarea
-          rows={4}
-          style={{ ...input, width: '100%', resize: 'vertical' }}
-          placeholder="Lyrics, ideas, what's left to do..."
-          {...text('notes')}
-        />
-      </Section>
 
       <details>
         <summary>History</summary>

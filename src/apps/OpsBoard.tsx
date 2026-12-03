@@ -844,24 +844,27 @@ const OpsBoard: React.FC = () => {
           )}
         </div>
 
-        <div style={{ ...panel, flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {head(
-            'LEADS',
-            <button style={toggle(false)} onClick={() => openStudio(openWindow, 'opportunities')}>
-              ALL
-            </button>,
-          )}
-          {leads.length ? (
-            leads.map((e) => (
-              <button key={e.id} style={row} onClick={() => openStudio(openWindow, 'opportunities')}>
-                <span style={{ display: 'block' }}>{e.title}</span>
-                <span style={{ color: dim }}>due {e.start.slice(5)}</span>
-              </button>
-            ))
-          ) : (
-            <span style={{ color: dim }}>No open leads with a deadline. Add grants, calls and gigs under Leads.</span>
-          )}
-        </div>
+        {/* Leads (grants, calls, gigs) are an admin job; members get the team's asks under the Board */}
+        {me?.admin && (
+          <div style={{ ...panel, flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {head(
+              'LEADS',
+              <button style={toggle(false)} onClick={() => openStudio(openWindow, 'opportunities')}>
+                ALL
+              </button>,
+            )}
+            {leads.length ? (
+              leads.map((e) => (
+                <button key={e.id} style={row} onClick={() => openStudio(openWindow, 'opportunities')}>
+                  <span style={{ display: 'block' }}>{e.title}</span>
+                  <span style={{ color: dim }}>due {e.start.slice(5)}</span>
+                </button>
+              ))
+            ) : (
+              <span style={{ color: dim }}>No open leads with a deadline. Add grants, calls and gigs under Leads.</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

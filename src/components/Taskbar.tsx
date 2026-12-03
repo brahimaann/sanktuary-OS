@@ -35,13 +35,13 @@ const STUDIO_MENU: MenuItem[] = [
   },
   {
     id: 'studio',
-    label: 'Operations (board, music, calendar, planner, opportunities)',
+    label: 'Projects & Board',
     title: 'Operations',
     appType: 'studio',
     icon: icon('media-player-32x32.png?v=2'),
     width: 960,
     height: 620,
-    props: { tab: 'board' },
+    props: { tab: 'music' },
   },
   {
     id: 'moodboards',
@@ -60,15 +60,6 @@ const STUDIO_MENU: MenuItem[] = [
     icon: icon('convert-audio-32x32.png?v=2'),
     width: 960,
     height: 620,
-  },
-  {
-    id: 'teams',
-    label: 'Messages',
-    title: 'Messages',
-    appType: 'teams',
-    icon: icon('outlook-express-32x32.png?v=2'),
-    width: 300,
-    height: 520,
   },
 ];
 const VISITOR_MENU: MenuItem[] = [

@@ -2308,7 +2308,9 @@ async function tracksApi(req, res, url) {
       t.updated = new Date().toISOString();
       t.updatedBy = me;
       changed(r);
-      for (const text of news) for (const u of t.followers) if (u !== me) await notify(u, text, { track: t.id });
+      const bounced = input.bounce !== undefined && t.bounce; // a new version goes to everyone on the project
+      const told = bounced ? await peopleOn(r, t) : t.followers;
+      for (const text of news) for (const u of told) if (u !== me) await notify(u, text, { track: t.id });
       if (input.deadline) await trackDeadlines(); // a deadline set 1-3 days out warns right away
       return json(res, { ...t, following: t.followers.includes(me), followers: t.followers.length });
     }
@@ -2320,6 +2322,15 @@ async function tracksApi(req, res, url) {
     }
   }
   fail(404, 'Unknown tracks action');
+}
+
+/** Everyone on a project (its owners and members, or every member when it's open to the team) plus the song's
+ * followers: who hears about a new version, so the group chat gets the news without anyone posting it. */
+async function peopleOn(r, t) {
+  const team = r.members
+    ? [r.owner, ...(r.owners || []), ...r.members]
+    : (await readdir(join(DATA, 'profiles')).catch(() => [])).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+  return [...new Set([...team, ...(t?.followers || [])].filter(Boolean))];
 }
 
 /** A replaced bounce stays on the song as an earlier take or mix (newest first), so trying versions never loses one
@@ -2638,7 +2649,7 @@ async function scanReleaseNow(r, by) {
     saveTracks();
     emit('tracks', { release: r.id }, (u) => canSeeRelease({ username: u.username, admin: cfg.admins.includes(u.username) }, r));
   }
-  for (const [t, text] of news) for (const u of t.followers) if (u !== by) await notify(u, text, { track: t.id });
+  for (const [t, text] of news) for (const u of await peopleOn(r, t)) if (u !== by) await notify(u, text, { track: t.id });
   return found;
 }
 

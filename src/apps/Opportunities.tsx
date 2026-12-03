@@ -10,6 +10,8 @@ import AddFileButton from '../components/AddFileButton';
 import { FileRef } from '../components/FilePicker';
 import { uploadFiles } from '../utils/upload';
 import { useWindowManager } from '../wm/manager';
+import { showVerses } from './OpenVerses';
+import { openMusic } from './Studio';
 
 // Grants, residencies, open calls, gigs and jobs posted for the team. Post the link and the deadline; everyone
 // hears about it; each person marks where they are with it; reminders go out a week and a day before.
@@ -63,6 +65,7 @@ const Board: React.FC = () => {
   const { me } = useMe();
   const [data, setData] = useState<{ items: Opp[]; fields: string[]; kinds: string[]; record: Record<string, number> } | null>(null);
   const [view, setView] = useState<'wanted' | 'leads'>('wanted');
+  const { openWindow } = useWindowManager();
   const [field, setField] = useState('');
   const [showPast, setShowPast] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -95,7 +98,7 @@ const Board: React.FC = () => {
       {(
         [
           ['wanted', `Most Wanted (${wantedOpen})`, 'Asks from the team: claim one, hand it in, build your record'],
-          ['leads', `Grants, calls & gigs (${open})`, 'Opportunities from outside'],
+          ...(me?.admin ? ([['leads', `Grants, calls & gigs (${open})`, 'Opportunities from outside (admins)']] as const) : []),
         ] as const
       ).map(([k, label, tip]) => (
         <button
@@ -107,6 +110,16 @@ const Board: React.FC = () => {
           {label}
         </button>
       ))}
+      <button
+        style={button}
+        title="Songs with an open verse: hop on, send a take, the poster picks one (opens in Projects)"
+        onClick={() => {
+          showVerses();
+          openMusic(openWindow);
+        }}
+      >
+        Open verses ›
+      </button>
     </div>
   );
   if (view === 'wanted')
