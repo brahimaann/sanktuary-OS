@@ -220,7 +220,7 @@ export const useWindowManager = create<WindowManagerState>((set) => ({
         y,
         width: computedWidth,
         height: computedHeight,
-        isMaximized: spec.isMaximized ?? desktopWidth < 600, // phones: every window opens full-screen
+        isMaximized: spec.isMaximized ?? (desktopWidth < 600 || desktopHeight < 500), // phones, upright or sideways: every window opens full-screen
         isMinimized: spec.isMinimized ?? false,
         zIndex: nextZ,
         focused: true,
