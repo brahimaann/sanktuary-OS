@@ -140,6 +140,16 @@ const app = {
   },
   africaonly: { id: 'africaonly', title: 'AfricaOnly.TV', icon: I('video'), appType: 'africaonly', width: 900, height: 620 },
   pong: { id: 'pong', title: 'Pong', icon: I('pinball'), appType: 'pong', width: 520, height: 380 },
+  // Sundiata Protocol, the ASCII action game (built from brahimaann/AFRO-ASCII-); phones get its own touch controls
+  sundiata: {
+    id: 'sundiata',
+    title: 'Sundiata Protocol',
+    icon: I('sundiata'),
+    appType: 'iframe',
+    appProps: { src: '/programs/sundiata/index.html' },
+    width: 960,
+    height: 600,
+  },
   recycle: {
     id: 'recycle',
     title: 'Recycle Bin',
@@ -179,7 +189,7 @@ const memberIcons = (admin: boolean): DesktopIconDef[] => [
   // The public front door, as visitors see it
   folder('folder-front', 'Front door', 'programs-folder', [app.welcome, app.computer, app.nodes, app.shop]),
   ...(admin ? [folder('folder-admin', 'Admin', 'tools-folder', [app.admin])] : []),
-  folder('folder-extras', 'Extras', 'folder', [app.ie, app.africaonly, app.pong]),
+  folder('folder-extras', 'Extras', 'folder', [app.ie, app.africaonly, app.pong, app.sundiata]),
   app.recycle,
 ];
 const visitorIcons: DesktopIconDef[] = [
@@ -195,7 +205,7 @@ const visitorIcons: DesktopIconDef[] = [
     { ...app.darkroom, appProps: {}, width: 900, height: 600 },
     app.notepad,
   ]),
-  folder('folder-extras', 'Extras', 'folder', [app.africaonly, app.pong]),
+  folder('folder-extras', 'Extras', 'folder', [app.africaonly, app.pong, app.sundiata]),
   app.recycle,
 ];
 

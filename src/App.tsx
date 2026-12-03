@@ -128,6 +128,7 @@ export const App: React.FC = () => {
             className="w-full h-full border-none bg-white"
             title={win.title}
             sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+            allow="fullscreen; gamepad"
           />
         );
         break;
