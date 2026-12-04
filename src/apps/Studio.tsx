@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useWindowManager } from '../wm/manager';
 import { button, shell } from './fileTypes';
+import { useMe } from '../utils/api';
 
 // Operations (the Studio window) has three desks instead of eight tabs (labels in DESKS):
 // - Board: the wall (what needs someone, this week, songs in play), then the Calendar, To-dos (Planner) and Leads
-//   (Opportunities, Outreach) as folded sections under it.
+//   (Asks: Most Wanted, with open verses a click away; grants/leads and Outreach only for admins) as folded sections.
 // - Projects (desk id 'music'): songs, bounces, open verses and footage, then the Library (books, Renaissance Radio, our archive) folded under it.
 // - Plays (desk id 'shoots'): every play (shoot, show setup, session recipe...) with its checklist progress and the
 //   saved plays, then Sites (the shoot location map) folded under it.
@@ -34,8 +35,8 @@ const PARTS: Record<Desk, { main: StudioTab; sections: [StudioTab, string][] }> 
     sections: [
       ['calendar', 'Calendar'],
       ['boards', 'To-dos'],
-      ['opportunities', 'Most Wanted + leads (team asks, grants, calls, gigs)'],
-      ['outreach', 'Leads: outreach (who we pitch)'],
+      ['opportunities', 'Asks: Most Wanted and open verses'],
+      ['outreach', 'Leads: outreach (who we pitch, admins)'],
     ],
   },
   music: { main: 'music', sections: [['library', 'Library (books, Renaissance Radio, archive)']] },
@@ -83,6 +84,7 @@ export function openStudio(openWindow: ReturnType<typeof useWindowManager.getSta
 export const openMusic = (openWindow: ReturnType<typeof useWindowManager.getState>['openWindow']) => openStudio(openWindow, 'music');
 
 const Studio: React.FC<{ tab?: StudioTab }> = ({ tab = 'calendar' }) => {
+  const { me } = useMe(); // leads and outreach are for admins; members see the team's own asks
   const [desk, setDesk] = useState<Desk>(deskOf(tab));
   const [unfolded, setUnfolded] = useState<Set<StudioTab>>(new Set([tab]));
   const [seen, setSeen] = useState<Set<Desk>>(new Set([deskOf(tab)]));
@@ -130,28 +132,30 @@ const Studio: React.FC<{ tab?: StudioTab }> = ({ tab = 'calendar' }) => {
                   <div style={{ height: d === 'board' ? 'auto' : '100%', display: 'flex', flexDirection: 'column' }}>
                     {part(PARTS[d].main)}
                   </div>
-                  {PARTS[d].sections.map(([id, label]) => (
-                    <details
-                      key={id}
-                      ref={(el) => {
-                        refs.current[id] = el;
-                      }}
-                      open={unfolded.has(id)}
-                      onToggle={(e) => {
-                        const el = e.currentTarget as HTMLDetailsElement;
-                        fold(id, el.open);
-                        // opened from a menu (or a phone, where it was hidden until now): bring it into view
-                        if (el.open) el.scrollIntoView({ block: 'start' });
-                      }}
-                      className="sk-fold"
-                      style={{ borderTop: '1px solid currentColor' }}
-                    >
-                      <summary style={{ padding: '4px 6px', fontWeight: 700, cursor: 'pointer' }}>{label}</summary>
-                      {unfolded.has(id) && (
-                        <div style={{ height: 'min(560px, 80vh)', display: 'flex', flexDirection: 'column' }}>{part(id)}</div>
-                      )}
-                    </details>
-                  ))}
+                  {PARTS[d].sections
+                    .filter(([id]) => id !== 'outreach' || me?.admin)
+                    .map(([id, label]) => (
+                      <details
+                        key={id}
+                        ref={(el) => {
+                          refs.current[id] = el;
+                        }}
+                        open={unfolded.has(id)}
+                        onToggle={(e) => {
+                          const el = e.currentTarget as HTMLDetailsElement;
+                          fold(id, el.open);
+                          // opened from a menu (or a phone, where it was hidden until now): bring it into view
+                          if (el.open) el.scrollIntoView({ block: 'start' });
+                        }}
+                        className="sk-fold"
+                        style={{ borderTop: '1px solid currentColor' }}
+                      >
+                        <summary style={{ padding: '4px 6px', fontWeight: 700, cursor: 'pointer' }}>{label}</summary>
+                        {unfolded.has(id) && (
+                          <div style={{ height: 'min(560px, 80vh)', display: 'flex', flexDirection: 'column' }}>{part(id)}</div>
+                        )}
+                      </details>
+                    ))}
                 </div>
               ),
           )}

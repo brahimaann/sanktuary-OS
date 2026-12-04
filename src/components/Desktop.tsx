@@ -48,6 +48,25 @@ const app = {
     width: 960,
     height: 620,
   },
+  // Projects and Board: two doors into the one Operations window (its Projects and Board desks)
+  projects: {
+    id: 'studio-projects',
+    title: 'Projects',
+    icon: I('media-player'),
+    appType: 'studio',
+    appProps: { tab: 'music' },
+    width: 960,
+    height: 620,
+  },
+  board: {
+    id: 'studio-board',
+    title: 'Board',
+    icon: '/images/icons/calendar-32x32.svg?v=2',
+    appType: 'studio',
+    appProps: { tab: 'board' },
+    width: 960,
+    height: 620,
+  },
   calendar: {
     id: 'calendar',
     title: 'Calendar',
@@ -175,22 +194,30 @@ const folder = (id: string, title: string, icon: string, items: DesktopIconDef[]
   height: 300,
 });
 
-// Logged on: the four workspaces first, then Messages, CITIES, the front door and folders. Visitors get the front door and extras.
+// Logged on: the five everyday doors (Projects, Board, Foundry, Darkroom, CITIES), then one More folder for the rest.
+// The group chat stays the team's chat, so Messages lives in More; Ledger is on hold, so only admins see it (Admin folder).
 const memberIcons = (admin: boolean): DesktopIconDef[] => [
-  app.new,
-  // The four workspaces: Foundry (making), Darkroom (assets and review), Operations (projects and logistics), Ledger
+  app.projects,
+  app.board,
   app.producer,
   app.darkroom,
-  app.filesWorkspace,
-  app.studio,
-  app.business,
-  app.teams,
   folder('folder-cities', 'CITIES', 'internet-folder', [app.blog, app.magazine, app.write]),
-  // The public front door, as visitors see it
-  folder('folder-front', 'Front door', 'programs-folder', [app.welcome, app.computer, app.nodes, app.shop]),
-  ...(admin ? [folder('folder-admin', 'Admin', 'tools-folder', [app.admin])] : []),
-  folder('folder-extras', 'Extras', 'folder', [app.ie, app.africaonly, app.pong, app.sundiata]),
-  app.recycle,
+  folder('folder-more', 'More', 'programs-folder', [
+    app.new,
+    app.filesWorkspace,
+    app.teams,
+    // The public front door, as visitors see it
+    app.welcome,
+    app.computer,
+    app.nodes,
+    app.shop,
+    app.ie,
+    app.africaonly,
+    app.pong,
+    app.sundiata,
+    app.recycle,
+  ]),
+  ...(admin ? [folder('folder-admin', 'Admin', 'tools-folder', [app.admin, app.business])] : []),
 ];
 const visitorIcons: DesktopIconDef[] = [
   app.welcome,
@@ -209,8 +236,14 @@ const visitorIcons: DesktopIconDef[] = [
   app.recycle,
 ];
 
-// Window settings for a desktop or folder icon (small icon in the title bar)
-const windowFor = (d: DesktopIconDef) => ({
+// Window settings for a desktop or folder icon (small icon in the title bar). Projects, Board and Calendar are desks of
+// the one Operations window: they open (or switch) it to their desk.
+const windowFor = (d: DesktopIconDef) => {
+  if (d.appType !== 'studio') return windowSpec(d);
+  window.dispatchEvent(new CustomEvent('sk:studio-tab', { detail: d.appProps?.tab }));
+  return { ...windowSpec(d), id: 'studio', title: 'Operations', icon: '/images/icons/media-player-16x16.png?v=2' };
+};
+const windowSpec = (d: DesktopIconDef) => ({
   id: d.id,
   title: d.title,
   appType: d.appType,
@@ -263,6 +296,17 @@ export const Desktop: React.FC = () => {
       isMaximized: true,
     });
   }, [isLoaded, isSignedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // Members land on their projects (once per visit), not on an empty desktop; a share or crew link goes first
+    if (!isSignedIn || /[?&](share|play)=/.test(location.search)) return;
+    try {
+      if (sessionStorage.getItem('sk_landed')) return;
+      sessionStorage.setItem('sk_landed', '1');
+    } catch {
+      return;
+    }
+    openWindow({ ...windowFor(app.projects), isMaximized: true });
+  }, [isSignedIn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Members: the studio tour opens once, the first time they're logged on in this browser
     if (!isSignedIn) return;
