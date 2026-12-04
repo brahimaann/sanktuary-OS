@@ -21,7 +21,7 @@ import { Term } from '../utils/glossary';
 import Campaign from './Campaign';
 import OpenVerses, { takeVersesWish, Verse, VerseSlot } from './OpenVerses';
 import { openSession, takeSongWish } from '../utils/songNav';
-import { ContentBoard, ContentItem, ContentList } from './ShotContent';
+import { ContentBoard, ContentItem, ContentList, FootageGrid } from './ShotContent';
 import { Comment, Comments } from '../components/FileComments';
 
 interface Release {
@@ -554,8 +554,8 @@ const TracksApp: React.FC = () => {
     <div style={shell}>
       <div style={toolbar}>
         {release ? (
-          <button style={button} onClick={() => pickRelease('')} title="All projects">
-            {narrow ? '◄' : '◄ Library'}
+          <button style={button} onClick={() => pickRelease('')} title="Back to all projects">
+            {narrow ? '◄' : '◄ Projects'}
           </button>
         ) : (
           <>
@@ -573,16 +573,6 @@ const TracksApp: React.FC = () => {
             {narrow ? (
               <MoreMenu title="More: playlists, all songs, open verses, footage, library">
                 <MenuItem onClick={() => newPlaylist()}>New playlist...</MenuItem>
-                <MenuHead>Show</MenuHead>
-                <MenuItem on={!view} onClick={() => setView('')}>
-                  Covers
-                </MenuItem>
-                <MenuItem on={view === 'songs'} onClick={() => setView('songs')}>
-                  All songs
-                </MenuItem>
-                <MenuItem on={view === 'content'} onClick={() => setView('content')}>
-                  Footage
-                </MenuItem>
                 <MenuItem onClick={() => window.dispatchEvent(new CustomEvent('sk:studio-tab', { detail: 'library' }))}>
                   Library (books, radio, archive)
                 </MenuItem>
@@ -592,27 +582,30 @@ const TracksApp: React.FC = () => {
                 <button style={button} onClick={() => newPlaylist()} title="Songs from any project, in your order">
                   New playlist...
                 </button>
-                <button
-                  style={{ ...button, ...(view === 'songs' ? { border: '2px inset #fff', fontWeight: 700 } : {}) }}
-                  onClick={() => setView((v) => (v === 'songs' ? '' : 'songs'))}
-                  title="Every song in one list: mixed, mastered, out, and what each needs next"
-                >
-                  {view === 'songs' ? 'Covers' : 'All songs'}
-                </button>
-                {view === 'verses' && (
-                  <button style={{ ...button, border: '2px inset #fff', fontWeight: 700 }} onClick={() => setView('')}>
-                    Covers
-                  </button>
-                )}
-                <button
-                  style={{ ...button, ...(view === 'content' ? { border: '2px inset #fff', fontWeight: 700 } : {}) }}
-                  onClick={() => setView((v) => (v === 'content' ? '' : 'content'))}
-                  title="Clips, reels, videos and photos shot for each song and project: how far along, and what's left"
-                >
-                  {view === 'content' ? 'Covers' : 'Footage'}
-                </button>
               </>
             )}
+            {/* The three ways to look at the music: always visible, the one you're on pressed in */}
+            <span style={{ display: 'inline-flex', marginLeft: 6 }}>
+              {(
+                [
+                  ['', 'Projects', 'Every project as a cover'],
+                  ['songs', 'All songs', 'Every song in one list: mixed, mastered, out, and what each needs next'],
+                  ['content', 'Footage', 'The pictures and videos shot for each project, and what is left to edit or post'],
+                ] as const
+              ).map(([v, label, tip]) => (
+                <button
+                  key={v}
+                  title={tip}
+                  onClick={() => setView(v)}
+                  style={{
+                    ...button,
+                    ...(view === v ? { fontWeight: 700, background: '#000', color: '#fff' } : {}),
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
           </>
         )}
         {isPlaylist && !listenOnly && (
@@ -897,7 +890,6 @@ const TracksApp: React.FC = () => {
                 canEdit={!listenOnly}
                 canApprove={!!me && (me.admin || release.owner === me.username || !!release.owners?.includes(me.username))}
                 onChange={load}
-                onOpenSong={setTrackId}
               />
             )}
           </div>
@@ -1412,8 +1404,7 @@ const ProjectFootage: React.FC<{
   canEdit: boolean;
   canApprove: boolean;
   onChange: () => void;
-  onOpenSong: (id: string) => void;
-}> = ({ release, tracks, canEdit, canApprove, onChange, onOpenSong }) => {
+}> = ({ release, tracks, canEdit, canApprove, onChange }) => {
   const api = useApi();
   const [loose, setLoose] = useState<FileRef[]>([]);
   const [note, setNote] = useState('');
@@ -1455,7 +1446,7 @@ const ProjectFootage: React.FC<{
   if (!loose.length && !release.content?.length && !songsWith.length && !note) return null;
   return (
     <div style={{ borderTop: '1px solid #000', padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <b>Footage</b>
+      <b style={{ fontSize: 14 }}>Footage</b>
       {!!loose.length && canEdit && (
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <span>
@@ -1473,16 +1464,20 @@ const ProjectFootage: React.FC<{
         </div>
       )}
       {note && <span>{note}</span>}
-      {songsWith.map((t) => (
-        <div key={t.id}>
-          <button style={button} onClick={() => onOpenSong(t.id)} title="Open the song's page, where its footage is">
-            {t.title}: {t.content!.length} in Footage
-          </button>
-        </div>
-      ))}
+      <FootageGrid
+        size={120}
+        items={[
+          ...(release.content || []).map((item) => ({ item })),
+          ...tracks.flatMap((t) => (t.content || []).map((item) => ({ item, song: t.title }))),
+        ]}
+      />
+      {/* Each song's footage is moved along on its page (Song ›); the project's own here, folded away */}
       {(!!release.content?.length || tracks.length !== 1) && (
-        <>
-          <i>Whole project</i>
+        <details>
+          <summary style={{ cursor: 'pointer' }}>
+            Footage for the whole project: add, move along (shoot, edit, OK, post)
+            {songsWith.length ? ". A song's own footage is on its page (Song ›)" : ''}
+          </summary>
           <ContentList
             items={release.content || []}
             readOnly={!canEdit}
@@ -1494,7 +1489,7 @@ const ProjectFootage: React.FC<{
               )
             }
           />
-        </>
+        </details>
       )}
     </div>
   );

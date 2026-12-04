@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '@clerk/react';
 import { useApi } from '../utils/api';
 import { useOpenRef } from '../utils/refs';
 import { useWindowManager } from '../wm/manager';
 import { dialog } from '../utils/dialog';
 import FilePicker, { FileRef } from '../components/FilePicker';
-import { button, fileKind } from './fileTypes';
+import { button, fileKind, hasThumb } from './fileTypes';
+import { fileUrl } from './TeamFiles';
 
 /**
  * Shot content: the clips, reels, videos and photos made for a song, or for a whole project, each with where it's at
@@ -347,6 +349,102 @@ export const ContentList: React.FC<{
   );
 };
 
+/** Footage as pictures: a tile per item, the edit if there is one (else what was shot), with where it's at on it.
+ * Tap a tile to open it: a video in the Video Editor, a picture in its viewer. Nothing shot yet shows as an empty frame. */
+export const FootageGrid: React.FC<{ items: { item: ContentItem; song?: string }[]; size?: number }> = ({ items, size = 150 }) => {
+  const { getToken } = useAuth();
+  const openRef = useOpenRef();
+  const { openWindow } = useWindowManager();
+  const [token, setToken] = useState('');
+  useEffect(() => {
+    getToken().then((x) => setToken(x || ''));
+  }, [getToken]);
+  const open = (r: FileRef) => {
+    const parts = r.path.split('/');
+    const name = parts[parts.length - 1];
+    if (/\.(mp4|m4v|mov|webm)$/i.test(name))
+      return openWindow({
+        id: `video-editor-${r.space}-${r.path}`,
+        title: `Video Editor - ${name}`,
+        icon: '/images/icons/video-16x16.png?v=2',
+        appType: 'video-editor',
+        appProps: { clip: r },
+        width: 960,
+        height: 680,
+      });
+    openRef({ kind: 'file', title: name, app: r.space, dir: parts.slice(0, -1), name });
+  };
+  if (!items.length) return null;
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))`, gap: 8 }}>
+      {items.map(({ item: x, song }) => {
+        const f = x.edit || x.file;
+        const name = f?.path.split('/').pop() || '';
+        const src = f && token ? `${fileUrl(f.space, f.path.split('/'))}?${hasThumb(name) ? 'thumb&' : ''}t=${token}` : '';
+        const video = fileKind(name) === 'video';
+        return (
+          <button
+            key={x.id}
+            onClick={() => f && open(f)}
+            disabled={!f}
+            title={f ? `Open ${name}` : `${x.title}: not shot yet`}
+            style={{ all: 'unset', cursor: f ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}
+          >
+            <div
+              style={{
+                aspectRatio: '4 / 5',
+                background: '#000',
+                border: f ? '1px solid #000' : '1px dashed #808080',
+                position: 'relative',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#fff',
+              }}
+            >
+              {src && video ? (
+                <video
+                  src={`${src}#t=0.5`}
+                  preload="metadata"
+                  muted
+                  playsInline
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : src && hasThumb(name) ? (
+                <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <span style={{ opacity: 0.7 }}>{f ? name.split('.').pop()?.toUpperCase() : 'to shoot'}</span>
+              )}
+              {video && (
+                <span style={{ position: 'absolute', left: 4, bottom: 4, background: '#000', color: '#fff', padding: '0 4px' }}>▶</span>
+              )}
+              <span
+                style={{
+                  position: 'absolute',
+                  right: 4,
+                  top: 4,
+                  background: '#fff',
+                  color: '#000',
+                  padding: '0 4px',
+                  fontSize: 10,
+                  fontWeight: 700,
+                }}
+              >
+                {x.status.toUpperCase()}
+              </span>
+            </div>
+            <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title || name}</b>
+            <span style={{ fontSize: 10, opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {[x.kind, song].filter(Boolean).join(' · ')}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 /** Every project's content, song by song: a bar each, what's left, and the list to edit right there. */
 export const ContentBoard: React.FC<{
   releases: Project[];
@@ -412,40 +510,48 @@ export const ContentBoard: React.FC<{
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span>Clips, reels, videos and photos shot for each song, and what's left: shoot, edit, post.</span>
         <label style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
           <input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} />
           Projects with nothing yet
         </label>
       </div>
-      <div style={{ flex: 1, overflow: 'auto', background: '#fff', border: '2px inset #808080', minWidth: 0 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <tbody>
-            {shown.map(({ r, songs, all }) => (
-              <React.Fragment key={r.id}>
-                <tr style={{ background: '#000', color: '#fff' }}>
-                  <td style={{ ...td, fontWeight: 700, borderBottom: 0 }}>
-                    {r.title} <span style={{ fontWeight: 400 }}>({r.kind})</span>
-                  </td>
-                  <td style={{ ...td, borderBottom: 0 }}>
-                    <span style={{ background: '#fff', display: 'inline-block' }}>
-                      <ContentBar items={all} width={80} />
-                    </span>
-                  </td>
-                  <td style={{ ...td, whiteSpace: 'normal', borderBottom: 0 }}>{counts(all)}</td>
-                  <td style={{ ...td, whiteSpace: 'normal', borderBottom: 0, fontWeight: 700 }}>{left(all)}</td>
-                </tr>
-                {row(`p:${r.id}`, <i>Whole project</i>, r.content || [], (items) => onSaveProject(r, items), r)}
-                {songs.map((t) => row(t.id, t.title, t.content || [], (items) => onSaveSong(t, items), r, t))}
-              </React.Fragment>
-            ))}
-            {!shown.length && (
-              <tr>
-                <td style={td}>Nothing tracked yet. Tick "Projects with nothing yet", open a song and click + Add or From a folder...</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div style={{ flex: 1, overflow: 'auto', minWidth: 0, padding: 4 }}>
+        {shown.map(({ r, songs, all }) => (
+          <section key={r.id} style={{ marginBottom: 18 }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'baseline',
+                flexWrap: 'wrap',
+                borderBottom: '1px solid #000',
+                paddingBottom: 4,
+                marginBottom: 8,
+              }}
+            >
+              <b style={{ fontSize: 18 }}>{r.title}</b>
+              <span style={{ opacity: 0.7 }}>{counts(all)}</span>
+              {left(all) && <b style={{ marginLeft: 'auto' }}>Next: {left(all)}</b>}
+            </div>
+            <FootageGrid
+              items={[
+                ...(r.content || []).map((item) => ({ item })),
+                ...songs.flatMap((t) => (t.content || []).map((item) => ({ item, song: t.title }))),
+              ]}
+            />
+            {/* Moving footage along (shot, edited, OK'd, posted) and adding more: the lists, folded away */}
+            <details style={{ marginTop: 8 }}>
+              <summary style={{ cursor: 'pointer' }}>Add footage or move it along (shoot, edit, OK, post)</summary>
+              <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 4 }}>
+                <tbody>
+                  {row(`p:${r.id}`, <i>Whole project</i>, r.content || [], (items) => onSaveProject(r, items), r)}
+                  {songs.map((t) => row(t.id, t.title, t.content || [], (items) => onSaveSong(t, items), r, t))}
+                </tbody>
+              </table>
+            </details>
+          </section>
+        ))}
+        {!shown.length && <div style={{ padding: 16 }}>No footage yet. Tick "Projects with nothing yet" to add some to a project.</div>}
       </div>
     </div>
   );
