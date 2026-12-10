@@ -173,7 +173,7 @@ const TracksApp: React.FC = () => {
     window.addEventListener('sk:open-verses', on);
     return () => window.removeEventListener('sk:open-verses', on);
   }, []);
-  const [adding, setAdding] = useState<UploadItem[] | null>(null); // songs dropped or picked: new, or new versions?
+  const [adding, setAdding] = useState<UploadItem[] | null>(null); // songs dropped or picked, waiting on who's on them
   const songPicker = useRef<HTMLInputElement>(null);
   const [trackId, setTrackId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
@@ -365,7 +365,7 @@ const TracksApp: React.FC = () => {
     if (busy) return;
     const items = await droppedItems(e.dataTransfer); // reads the drop's entries before its first await
     if (!items.length) return;
-    // Loose songs: one quick question (new, or a new version of one already here?), then straight in
+    // Loose songs: who's on them, then straight in (a song uploaded again under its name becomes its latest)
     if (!isPlaylist && !listenOnly && items.every((i) => !i.sub?.length && AUDIO.test(i.name))) return setAdding(items);
     const tops = new Set(items.map((i) => i.sub?.[0] ?? ''));
     const oneFolder = tops.size === 1 && !tops.has('') ? [...tops][0] : null;
@@ -446,54 +446,39 @@ const TracksApp: React.FC = () => {
     });
     return x.folder;
   };
-  /** Dropped or picked songs. New ones land in the open project (or New songs) titled by their file name;
-   * a new version replaces the song's bounce. Everything else (album, BMI, links) comes later on the song's page. */
-  const addSongs = async (items: UploadItem[], picks: (string | null)[], artists: string) => {
+  /** Dropped or picked songs land in the open project (or New songs) titled by their file name. One with the name of a
+   * song already there is simply its newest upload, so it becomes that song's latest. Everything else (album, BMI,
+   * links) comes later on the song's page. */
+  const addSongs = async (fresh: UploadItem[], artists: string) => {
     setAdding(null);
     setBusy(true);
     try {
-      const fresh = items.filter((_, i) => !picks[i]);
-      if (fresh.length) {
-        let target = release && !isPlaylist ? release : releases.find(myInbox);
-        if (!target) {
-          const space = uploadSpace();
-          if (!space) throw new Error("You can't add files to any team space. Ask an admin for upload rights.");
-          target = await api('/api/tracks/release', {
-            method: 'POST',
-            // Everyone has their own New songs folder, so keeping yours private never hides anyone else's songs
-            body: JSON.stringify({
-              title: `${INBOX} (${me!.username})`,
-              kind: 'Folder',
-              folder: { space: space.id, path: `Projects/${INBOX} (${me!.username})` },
-              setup: true,
-            }),
-          });
-        }
-        const f = await folderOf(target!);
-        await uploadFiles(getToken, f.space, [...f.path.split('/'), 'Bounces'], fresh, (s, n) =>
-          setMsg(`Uploading ${fresh.length} song(s)... ${Math.round((s / n) * 100)}%`),
-        );
-        const found: Found = await api(`/api/tracks/release/${target!.id}?scan`, { method: 'POST' });
-        if (artists) {
-          const now: { tracks: Track[] } = await api('/api/tracks');
-          for (const t of now.tracks.filter((t) => t.release === target!.id && !t.credits && found.added.includes(t.title)))
-            await api(`/api/tracks/track/${t.id}`, { method: 'PATCH', body: JSON.stringify({ credits: `Artists: ${artists}` }) });
-        }
-        setTimeout(() => setMsg(`Added to ${target!.title}. ${foundText(found)}`));
-      }
-      for (const [i, id] of picks.entries()) {
-        const t = id && byId.get(id);
-        if (!t) continue;
-        const f = await folderOf(releaseOf(t));
-        const [saved] = await uploadFiles(getToken, f.space, [...f.path.split('/'), 'Bounces'], [items[i]], (s, n) =>
-          setMsg(`Uploading the new version of ${t.title}... ${Math.round((s / n) * 100)}%`),
-        );
-        await api(`/api/tracks/track/${t.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ bounce: { space: f.space, path: `${f.path}/Bounces/${saved}` } }),
+      let target = release && !isPlaylist ? release : releases.find(myInbox);
+      if (!target) {
+        const space = uploadSpace();
+        if (!space) throw new Error("You can't add files to any team space. Ask an admin for upload rights.");
+        target = await api('/api/tracks/release', {
+          method: 'POST',
+          // Everyone has their own New songs folder, so keeping yours private never hides anyone else's songs
+          body: JSON.stringify({
+            title: `${INBOX} (${me!.username})`,
+            kind: 'Folder',
+            folder: { space: space.id, path: `Projects/${INBOX} (${me!.username})` },
+            setup: true,
+          }),
         });
-        setTimeout(() => setMsg(`New version of ${t.title} added.`));
       }
+      const f = await folderOf(target!);
+      await uploadFiles(getToken, f.space, [...f.path.split('/'), 'Bounces'], fresh, (s, n) =>
+        setMsg(`Uploading ${fresh.length} song(s)... ${Math.round((s / n) * 100)}%`),
+      );
+      const found: Found = await api(`/api/tracks/release/${target!.id}?scan`, { method: 'POST' });
+      if (artists) {
+        const now: { tracks: Track[] } = await api('/api/tracks');
+        for (const t of now.tracks.filter((t) => t.release === target!.id && !t.credits && found.added.includes(t.title)))
+          await api(`/api/tracks/track/${t.id}`, { method: 'PATCH', body: JSON.stringify({ credits: `Artists: ${artists}` }) });
+      }
+      setTimeout(() => setMsg(`Added to ${target!.title}. ${foundText(found)}`));
     } catch (err) {
       setMsg(`Upload stopped: ${(err as Error).message}`);
     } finally {
@@ -970,14 +955,7 @@ const TracksApp: React.FC = () => {
         />
         {routing && <WhereTo {...routing} />}
         {adding && (
-          <AddSongs
-            items={adding}
-            tracks={data.tracks.filter((t) => releaseOf(t) && releaseOf(t).kind !== 'Playlist')}
-            releaseOf={releaseOf}
-            into={release && !isPlaylist ? release.title : INBOX}
-            onAdd={addSongs}
-            onClose={() => setAdding(null)}
-          />
+          <AddSongs items={adding} into={release && !isPlaylist ? release.title : INBOX} onAdd={addSongs} onClose={() => setAdding(null)} />
         )}
         {campaign && release && <Campaign release={release} tracks={tracks} full={narrow} onClose={() => setCampaign(false)} />}
         {readyOpen && release && (
@@ -1162,7 +1140,7 @@ const Library: React.FC<{
 const artistsOf = (t: Track, r?: Release) => t.credits?.match(/^Artists?:\s*(.+)$/im)?.[1].trim() || r?.artist || '';
 
 /** A project the way a streaming app shows an album: the cover, the title, Play and Shuffle, then the songs.
- * Tapping a song plays it from there; "Song" opens its page (versions, notes, links). */
+ * Tapping a song plays it from there; "Song" opens its page (notes, footage, links). */
 const ProjectPlayer: React.FC<{
   release: Release;
   tracks: Track[];
@@ -1312,7 +1290,6 @@ const ProjectPlayer: React.FC<{
               </b>
               <span style={{ fontSize: 10, opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {by || (t.bounce ? '' : 'No bounce yet')}
-                {t.earlier?.length ? `${by ? ' · ' : ''}${t.earlier.length + 1} versions` : ''}
               </span>
             </span>
             {t.status !== 'Done' && !compact && <StatusChip s={t.status} />}
@@ -1322,7 +1299,7 @@ const ProjectPlayer: React.FC<{
                   + Next up
                 </button>
               )}
-              <button style={rowButton} title="Its versions, notes, links and credits" onClick={() => onOpen(t.id)}>
+              <button style={rowButton} title="Its notes, footage, links and credits" onClick={() => onOpen(t.id)}>
                 Song ›
               </button>
               {isPlaylist && !listenOnly && (
@@ -1513,37 +1490,14 @@ const folderSafe = (name: string) =>
     .replace(/[<>:"|?*\\/\x00-\x1f]/g, '')
     .trim()
     .replace(/[. ]+$/, '');
-/** A master ("Keep Going master 2.wav", "mastered") rather than a mix: the two are only ever compared with their own kind. */
-const isMasterFile = (path: string) => /\bmaster(ed)?\b/i.test(path.split('/').pop() || '');
-/** "03 Summer Nights v2 (master).wav" -> "summernights": to guess which song a new version belongs to. */
-const songKey = (name: string) =>
-  name
-    .replace(/\.[^.]+$/, '')
-    .replace(/\s\(\d{1,2}\)$/, '') // "Song (2).wav": a second upload under the same name
-    .toLowerCase()
-    .replace(/\b(take|alt|attempt|mix|bounce|master(?:ed)?)[\s#.-]*\d{1,3}\b/g, (m, _w, _at, all) =>
-      /[a-z]/.test(all.replace(m, '')) ? ' ' : m,
-    )
-    .replace(/^\d{1,2}[\s._-]+/, '')
-    .replace(/\b(v\d+|version\s*\d+|final|master(ed)?|mix(ed)?|rough|demo|bounce|redo(ne)?|revised|revision|fixed|updated)\b/g, '')
-    .replace(/[^a-z0-9]/g, '');
-
-/** The one question when songs come in: new songs, or a new version of one already here (and which)? */
+/** The one question when songs come in: who's on them. Each goes in as it is; one named like a song already in the
+ * project is just that song's newest upload, so it becomes its latest. */
 const AddSongs: React.FC<{
   items: UploadItem[];
-  tracks: Track[];
-  releaseOf: (t: Track) => Release;
   into: string;
-  onAdd: (items: UploadItem[], picks: (string | null)[], artists: string) => void;
+  onAdd: (items: UploadItem[], artists: string) => void;
   onClose: () => void;
-}> = ({ items, tracks, releaseOf, into, onAdd, onClose }) => {
-  const guess = (name: string) => {
-    const k = songKey(name);
-    return (k && tracks.find((t) => songKey(t.title) === k)?.id) || '';
-  };
-  const guesses = items.map((i) => guess(i.name));
-  const [update, setUpdate] = useState(guesses.some(Boolean));
-  const [picks, setPicks] = useState<string[]>(guesses);
+}> = ({ items, into, onAdd, onClose }) => {
   const [artists, setArtists] = useState(() => {
     try {
       return localStorage.getItem('sk_song_artists') || '';
@@ -1551,12 +1505,11 @@ const AddSongs: React.FC<{
       return '';
     }
   });
-  const sorted = [...tracks].sort((a, b) => a.title.localeCompare(b.title));
   const go = () => {
     try {
       localStorage.setItem('sk_song_artists', artists.trim());
     } catch {}
-    onAdd(items, update ? picks.map((p) => p || null) : items.map(() => null), artists.trim());
+    onAdd(items, artists.trim());
   };
   return (
     <div
@@ -1575,54 +1528,20 @@ const AddSongs: React.FC<{
           Add {items.length} song{items.length === 1 ? '' : 's'}
         </div>
         <div style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ color: '#555' }}>
+            {items.length === 1 ? 'It goes' : 'They go'} into <b>{into}</b>, named after the file. Uploading a song again is how you update
+            it: the newest upload is always the one that plays.
+          </div>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <input type="radio" checked={!update} onChange={() => setUpdate(false)} />
-            New song{items.length === 1 ? '' : 's'}
+            Artists
+            <input
+              style={{ ...input, flex: 1 }}
+              value={artists}
+              onChange={(e) => setArtists(e.target.value)}
+              placeholder="e.g. Hima, Prince"
+              onKeyDown={(e) => e.key === 'Enter' && go()}
+            />
           </label>
-          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <input type="radio" checked={update} disabled={!tracks.length} onChange={() => setUpdate(true)} />A new version of a song
-            already here
-          </label>
-          {update ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 200, overflow: 'auto' }}>
-              {items.map((it, i) => (
-                <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={it.name}>
-                    {it.name}
-                  </span>
-                  <select
-                    style={{ ...input, maxWidth: 220 }}
-                    value={picks[i]}
-                    onChange={(e) => setPicks(picks.map((p, j) => (j === i ? e.target.value : p)))}
-                  >
-                    <option value="">(a new song)</option>
-                    {sorted.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title} · {releaseOf(t)?.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ color: '#555' }}>
-              Each one is named after its file and goes into <b>{into}</b>. Album, credits and release details come later on the song's
-              page.
-            </div>
-          )}
-          {(!update || picks.some((p) => !p)) && (
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              Artists
-              <input
-                style={{ ...input, flex: 1 }}
-                value={artists}
-                onChange={(e) => setArtists(e.target.value)}
-                placeholder="e.g. Hima, Prince"
-                onKeyDown={(e) => e.key === 'Enter' && go()}
-              />
-            </label>
-          )}
           <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
             <button style={{ ...button, fontWeight: 700 }} onClick={go}>
               Add
@@ -1881,7 +1800,6 @@ const TrackPage: React.FC<{
   const [draft, setDraft] = useState(t);
   const [picking, setPicking] = useState<null | 'bounce' | 'project' | 'stems'>(null);
   const [token, setToken] = useState('');
-  const [versions, setVersions] = useState<{ name: string; modified: string }[]>([]);
   const [notes, setNotes] = useState<Comment[]>([]); // the notesheet of the version playing
   const [comparing, setComparing] = useState<string | null>(null); // the earlier bounce playing in place of the current one
   // A/B: swap what the player plays, keeping the moment in the song and whether it was playing
@@ -1945,10 +1863,7 @@ const TrackPage: React.FC<{
   useEffect(() => {
     getToken().then((x) => setToken(x || ''));
   }, [getToken, t.bounce?.path]);
-  useEffect(() => {
-    setVersions([]);
-    if (t.bounce) api(`${fileUrl(t.bounce.space, t.bounce.path.split('/'))}?versions`).then(setVersions, () => {});
-  }, [api, t.bounce?.space, t.bounce?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {}, [api, t.bounce?.space, t.bounce?.path]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setProject(null);
     if (t.project)
@@ -2134,7 +2049,7 @@ const TrackPage: React.FC<{
                     <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid #000', marginTop: 4 }}>
                       <div style={{ padding: '2px 4px', fontWeight: 700 }}>
                         Notes on {on.path.split('/').pop()}
-                        {on === t.bounce ? '' : ' (earlier version)'}
+                        {on === t.bounce ? '' : ' (older upload)'}
                       </div>
                       <Comments
                         key={on.space + on.path}
@@ -2155,134 +2070,39 @@ const TrackPage: React.FC<{
                 })()}
               </>
             )}
-            {!!t.earlier?.length &&
-              // Mixes are compared with mixes and masters with masters, never across: each group A/Bs against its
-              // newest (the song's bounce when it's that kind, else the newest earlier one of that kind)
-              (['Masters', 'Mixes'] as const).map((group) => {
-                const kind = (path: string) => (isMasterFile(path) ? 'Masters' : 'Mixes');
-                const all = t.earlier!.filter((e) => kind(e.path) === group);
-                if (!all.length) return null;
-                const cur = t.bounce && kind(t.bounce.path) === group ? null : all[0]; // null: the bounce is this group's newest
-                const rows = cur ? all.slice(1) : all;
-                const srcOf = (e: { space: string; path: string }) => `${fileUrl(e.space, e.path.split('/'))}?t=${token}`;
-                const refSrc = cur ? srcOf(cur) : bounceSrc!;
-                const latest = group === 'Masters' ? 'latest master' : 'latest mix';
-                return (
-                  <details open key={group}>
-                    <summary>
-                      Earlier {group.toLowerCase()} ({rows.length})
-                    </summary>
-                    {cur && (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <span
-                          style={{
-                            flex: 1,
-                            fontWeight: comparing === cur.path ? 700 : 400,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                          title={cur.path}
-                        >
-                          {cur.path.split('/').pop()}
-                          <span style={{ opacity: 0.7 }}>
-                            {' '}
-                            · {latest}
-                            {comparing === cur.path ? ' (playing)' : ''}
-                          </span>
-                        </span>
-                        <button
-                          style={button}
-                          title={`Play the ${latest}, then A/B the earlier ones against it`}
-                          onClick={() => {
-                            const on = comparing === cur.path;
-                            abSwitch(on ? bounceSrc! : refSrc);
-                            setComparing(on ? null : cur.path);
-                          }}
-                        >
-                          {comparing === cur.path ? 'Back to current' : 'Play'}
-                        </button>
-                        <button
-                          style={button}
-                          title="Make this the song's bounce"
-                          onClick={() => save({ bounce: { space: cur.space, path: cur.path } })}
-                        >
-                          Use this
-                        </button>
-                      </div>
-                    )}
-                    {rows.map((e) => {
-                      const on = comparing === e.path;
-                      return (
-                        <div key={e.space + e.path} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <span
-                            style={{
-                              flex: 1,
-                              fontWeight: on ? 700 : 400,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                            title={e.path}
-                          >
-                            {e.path.split('/').pop()}
-                            <span style={{ opacity: 0.7 }}>
-                              {' '}
-                              · {new Date(e.at).toLocaleDateString()}
-                              {on ? ' (playing)' : ''}
-                            </span>
-                          </span>
-                          <button
-                            style={button}
-                            title={`Flip between this one and the ${cur ? latest : 'current bounce'} at the same moment in the song`}
-                            onClick={() => {
-                              abSwitch(on ? refSrc : srcOf(e));
-                              setComparing(on ? (cur ? cur.path : null) : e.path);
-                            }}
-                          >
-                            {on ? `Back to ${cur ? latest : 'current'}` : 'A/B'}
-                          </button>
-                          <button
-                            style={button}
-                            title="Make this the song's bounce again"
-                            onClick={() => save({ bounce: { space: e.space, path: e.path } })}
-                          >
-                            Use this
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </details>
-                );
-              })}
-            {versions.length > 0 && (
+            {!!t.earlier?.length && (
+              // No versions to manage: the newest upload is the song. What came before is only kept to listen back
+              // to, and its notes come up while it plays
               <details>
-                <summary>Earlier bounces ({versions.length})</summary>
-                {versions
-                  .sort((a, b) => b.name.localeCompare(a.name))
-                  .map((v) => (
-                    <div key={v.name} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <span style={{ flex: 1, fontWeight: comparing === v.name ? 700 : 400 }}>
-                        {new Date(v.modified).toLocaleString()}
-                        {comparing === v.name ? ' (playing)' : ''}
+                <summary style={{ cursor: 'pointer' }}>Older uploads ({t.earlier.length})</summary>
+                {t.earlier.map((e) => {
+                  const on = comparing === e.path;
+                  return (
+                    <div key={e.space + e.path} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <span
+                        style={{ flex: 1, fontWeight: on ? 700 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        title={e.path}
+                      >
+                        {e.path.split('/').pop()}
+                        <span style={{ opacity: 0.7 }}>
+                          {' '}
+                          · {new Date(e.at).toLocaleDateString()}
+                          {on ? ' (playing)' : ''}
+                        </span>
                       </span>
                       <button
                         style={button}
-                        title="Flip between this bounce and the current one at the same moment in the song"
+                        title="Listen back to it at the same moment in the song"
                         onClick={() => {
-                          const back = comparing === v.name;
-                          abSwitch(
-                            back
-                              ? bounceSrc!
-                              : `${fileUrl(t.bounce!.space, t.bounce!.path.split('/'))}?version=${encodeURIComponent(v.name)}&t=${token}`,
-                          );
-                          setComparing(back ? null : v.name);
+                          abSwitch(on ? bounceSrc! : `${fileUrl(e.space, e.path.split('/'))}?t=${token}`);
+                          setComparing(on ? null : e.path);
                         }}
                       >
-                        {comparing === v.name ? 'Back to current' : 'A/B'}
+                        {on ? 'Back to latest' : 'Play'}
                       </button>
                     </div>
-                  ))}
+                  );
+                })}
               </details>
             )}
           </>

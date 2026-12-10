@@ -152,6 +152,333 @@ const asItem = (c: Cap, now = Infinity): TextOverlayItem => ({
   style: c.style,
 });
 
+const r2 = (x: number) => Math.round(x * 100) / 100;
+/** 83.4 -> "1:23.4" */
+const clock = (x: number) => `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, '0')}`;
+/** A line moved to new start/end times, its sung words stretched along with it. */
+const retime = (c: Cap, start: number, end: number): Cap => {
+  const [s, e] = [r2(start), r2(Math.max(end, start + 0.2))];
+  const k = c.end > c.start ? (e - s) / (c.end - c.start) : 1;
+  return { ...c, start: s, end: e, words: c.words?.map((w) => r2(s + (w - c.start) * k)) };
+};
+
+/**
+ * The timed lyrics as a sheet: every line readable in full, the one being sung lit up and kept in view. Tap a line's
+ * time to hear it; open a line to set when it starts and ends from where the playhead is, nudge it, split or join it.
+ */
+const LyricSheet: React.FC<{
+  caps: Cap[];
+  setCaps: (c: Cap[]) => void;
+  t: number;
+  duration: number;
+  playing: boolean;
+  narrow: boolean;
+  onSeek: (s: number) => void;
+  onPlayFrom: (s: number) => void;
+  capStyle: TextStyle;
+  saveNote: string;
+}> = ({ caps, setCaps, t, duration, playing, narrow, onSeek, onPlayFrom, capStyle, saveNote }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const caret = useRef<Record<string, number>>({});
+  const sorted = [...caps].sort((a, b) => a.start - b.start);
+  const live = sorted.find((c) => t >= c.start && t < c.end)?.id;
+  // the line being sung stays in view while it plays
+  useEffect(() => {
+    if (!playing || !live || !list.current) return;
+    const el = list.current.querySelector<HTMLElement>(`[data-line="${live}"]`);
+    if (!el) return;
+    const box = list.current;
+    if (el.offsetTop < box.scrollTop || el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = el.offsetTop - box.clientHeight / 3;
+  }, [live, playing]);
+  const put = (c: Cap) => setCaps(caps.map((x) => (x.id === c.id ? c : x)));
+  const clampT = (x: number) => Math.min(duration, Math.max(0, x));
+  const setText = (c: Cap, text: string) =>
+    // the sung words no longer line up once words are added or taken out: they spread evenly again
+    put({ ...c, text, words: c.words && lyricWords(text).length !== c.words.length ? undefined : c.words });
+  const split = (c: Cap) => {
+    const words = c.text.split(/\s+/).filter(Boolean);
+    if (words.length < 2) return;
+    // at the cursor, else in the middle
+    const at = caret.current[c.id];
+    let n = at ? c.text.slice(0, at).split(/\s+/).filter(Boolean).length : Math.ceil(words.length / 2);
+    n = Math.min(words.length - 1, Math.max(1, n));
+    const [a, b] = [words.slice(0, n).join(' '), words.slice(n).join(' ')];
+    const na = lyricWords(a).length;
+    const mid = c.words?.[na] ?? r2(c.start + ((c.end - c.start) * n) / words.length);
+    const second: Cap = { ...c, id: newId(), text: b, start: mid, words: c.words?.slice(na) };
+    setCaps(caps.flatMap((x) => (x.id === c.id ? [{ ...c, text: a, end: mid, words: c.words?.slice(0, na) }, second] : [x])));
+    setOpen(second.id);
+  };
+  const join = (c: Cap, next: Cap) => {
+    const words = c.words && next.words ? [...c.words, ...next.words] : undefined;
+    setCaps(
+      caps.filter((x) => x.id !== next.id).map((x) => (x.id === c.id ? { ...c, text: `${c.text} ${next.text}`, end: next.end, words } : x)),
+    );
+  };
+  const small: React.CSSProperties = { ...button, padding: '1px 6px' };
+  const numIn: React.CSSProperties = { ...inp, width: 56, textAlign: 'right' };
+  const sizeAll = sorted[0]?.size ?? 60;
+  const yAll = sorted[0]?.y ?? 50;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {/* where every line sits in the edit; tap anywhere to go there */}
+      <div
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          onSeek(clampT(((e.clientX - r.left) / r.width) * duration));
+        }}
+        title="The lines across the edit: tap to go there"
+        style={{ position: 'relative', height: 16, border: '1px solid #000', background: '#fff', cursor: 'pointer' }}
+      >
+        {sorted.map((c) => (
+          <span
+            key={c.id}
+            style={{
+              position: 'absolute',
+              top: 2,
+              bottom: 2,
+              left: `${(c.start / duration) * 100}%`,
+              width: `max(2px, ${((c.end - c.start) / duration) * 100}% - 1px)`,
+              background: c.id === open ? '#fff' : '#000',
+              outline: c.id === open ? '2px solid #000' : undefined,
+            }}
+          />
+        ))}
+        <span style={{ position: 'absolute', top: -2, bottom: -2, left: `${(t / duration) * 100}%`, width: 2, background: '#000' }} />
+      </div>
+      <div style={rowS}>
+        <button
+          style={button}
+          onClick={() => {
+            const at = r2(t);
+            const c: Cap = {
+              id: newId(),
+              text: 'new line',
+              start: at,
+              end: r2(Math.min(duration, at + 2)),
+              style: capStyle,
+              size: sizeAll,
+              y: yAll,
+            };
+            setCaps([...caps, c]);
+            setOpen(c.id);
+          }}
+          title="A new line where the playhead is"
+        >
+          + Line at {clock(t)}
+        </button>
+        <span style={{ display: 'flex', gap: 2, alignItems: 'center' }} title="Move every line and word earlier or later">
+          All lines
+          <button style={small} onClick={() => setCaps(shiftCaps(caps, -0.1, duration))}>
+            -0.1s
+          </button>
+          <button style={small} onClick={() => setCaps(shiftCaps(caps, 0.1, duration))}>
+            +0.1s
+          </button>
+        </span>
+        <label style={{ display: 'flex', gap: 2, alignItems: 'center' }} title="Size of every line">
+          Size
+          <input
+            type="range"
+            min={20}
+            max={200}
+            value={sizeAll}
+            onChange={(e) => setCaps(caps.map((c) => ({ ...c, size: +e.target.value })))}
+            style={{ width: 60 }}
+          />
+        </label>
+        <label style={{ display: 'flex', gap: 2, alignItems: 'center' }} title="How high every line sits">
+          Height
+          <input
+            type="range"
+            min={5}
+            max={95}
+            value={yAll}
+            onChange={(e) => setCaps(caps.map((c) => ({ ...c, y: +e.target.value })))}
+            style={{ width: 60 }}
+          />
+        </label>
+        <span style={{ marginLeft: 'auto', opacity: 0.7 }} title="Every change is kept with this video, for the whole team">
+          {saveNote}
+        </span>
+      </div>
+      <div
+        ref={list}
+        style={{
+          position: 'relative',
+          maxHeight: narrow ? undefined : 340,
+          overflowY: narrow ? undefined : 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          border: '1px solid #000',
+        }}
+      >
+        {sorted.map((c, i) => {
+          const on = c.id === live;
+          const isOpen = c.id === open;
+          const next = sorted[i + 1];
+          const inv: React.CSSProperties = on ? { background: '#000', color: '#fff' } : {};
+          return (
+            <div key={c.id} data-line={c.id} style={{ borderBottom: '1px solid #000', ...inv }}>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', padding: '3px 4px' }}>
+                <button
+                  style={{ ...small, fontFamily: 'monospace', flex: 'none', minWidth: 62 }}
+                  onClick={() => onPlayFrom(c.start)}
+                  title="Hear this line"
+                >
+                  ▶ {clock(c.start)}
+                </button>
+                <textarea
+                  rows={c.text.length > (narrow ? 26 : 44) ? 2 : 1}
+                  value={c.text}
+                  onFocus={() => setOpen(c.id)}
+                  onSelect={(e) => (caret.current[c.id] = e.currentTarget.selectionStart)}
+                  onChange={(e) => setText(c, e.target.value.replace(/\n/g, ' '))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      caret.current[c.id] = e.currentTarget.selectionStart;
+                      split(c);
+                    }
+                  }}
+                  title="Edit the words. Enter splits the line at the cursor"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    resize: 'none',
+                    fontFamily: 'inherit',
+                    fontSize: 13,
+                    lineHeight: 1.3,
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    padding: '2px 0',
+                    outline: isOpen ? '1px dotted currentColor' : 'none',
+                    ['fieldSizing' as string]: 'content',
+                  }}
+                />
+                <button
+                  style={{ ...small, flex: 'none' }}
+                  onClick={() => setOpen(isOpen ? null : c.id)}
+                  title="Timing and more for this line"
+                >
+                  {isOpen ? '▴' : '▾'}
+                </button>
+              </div>
+              {isOpen && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                    padding: '4px 6px 6px',
+                    background: '#fff',
+                    color: '#000',
+                    borderTop: '1px dotted #000',
+                  }}
+                >
+                  {(['start', 'end'] as const).map((k) => (
+                    <div key={k} style={rowS}>
+                      <span style={{ width: 34 }}>{k === 'start' ? 'Starts' : 'Ends'}</span>
+                      <button
+                        style={small}
+                        onClick={() =>
+                          put(k === 'start' ? retime(c, clampT(c.start - 0.1), c.end) : retime(c, c.start, clampT(c.end - 0.1)))
+                        }
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        step={0.1}
+                        style={numIn}
+                        value={c[k]}
+                        onChange={(e) => {
+                          const v = clampT(Number(e.target.value) || 0);
+                          put(k === 'start' ? retime(c, v, c.end) : retime(c, c.start, v));
+                        }}
+                      />
+                      <button
+                        style={small}
+                        onClick={() =>
+                          put(k === 'start' ? retime(c, clampT(c.start + 0.1), c.end) : retime(c, c.start, clampT(c.end + 0.1)))
+                        }
+                      >
+                        +
+                      </button>
+                      <button
+                        style={small}
+                        onClick={() => put(k === 'start' ? retime(c, t, Math.max(c.end, t + 0.2)) : retime(c, c.start, t))}
+                        title="Set to where the playhead is"
+                      >
+                        Set to {clock(t)}
+                      </button>
+                    </div>
+                  ))}
+                  <div style={rowS}>
+                    <button
+                      style={small}
+                      onClick={() => put(retime(c, clampT(c.start - 0.1), clampT(c.end - 0.1)))}
+                      title="Move the whole line earlier"
+                    >
+                      ◂ Earlier
+                    </button>
+                    <button
+                      style={small}
+                      onClick={() => put(retime(c, clampT(c.start + 0.1), clampT(c.end + 0.1)))}
+                      title="Move the whole line later"
+                    >
+                      Later ▸
+                    </button>
+                    <button
+                      style={small}
+                      disabled={c.text.split(/\s+/).filter(Boolean).length < 2}
+                      onClick={() => split(c)}
+                      title="Split at the cursor (or in the middle)"
+                    >
+                      Split
+                    </button>
+                    <button style={small} disabled={!next} onClick={() => next && join(c, next)} title="Join with the next line">
+                      Join next
+                    </button>
+                    <select
+                      style={{ ...inp, width: 'auto' }}
+                      value={c.style}
+                      onChange={(e) => put({ ...c, style: e.target.value as TextStyle })}
+                      title="This line's style"
+                    >
+                      {TEXT_STYLES.map(([st, label]) => (
+                        <option key={st} value={st}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      style={{ ...small, marginLeft: 'auto' }}
+                      onClick={() => {
+                        setCaps(caps.filter((x) => x.id !== c.id));
+                        setOpen(null);
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ opacity: 0.7 }}>
+        Tap ▶ to hear a line. Open one (▾) to set where it starts and ends from the playhead. Enter splits a line at the cursor. Space
+        plays, ←/→ steps.
+      </div>
+    </div>
+  );
+};
+
 const VideoEditor: React.FC<{ clip?: FileRef }> = ({ clip: initial }) => {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return <div style={{ ...shell, padding: 16 }}>Connecting...</div>;
@@ -247,58 +574,88 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
   useEffect(() => {
     getToken().then((x) => setToken(x || ''));
   }, [getToken, clip, song]);
-  // A draft per clip in this browser, so closing the window doesn't lose the captions and settings
+  // Each video keeps its edit (lyrics, caption timings, song, look...) on the server, for everyone on the team and
+  // every device; this browser keeps a copy too, for a moment offline (and the drafts saved here before)
   const draftKey = clip && `sk_video_${clip.space}/${clip.path}`;
   const fullLength = useRef(false);
-  const loadingDraft = useRef(false); // the first save after a load would write the empty state over the draft
+  const [readyKey, setReadyKey] = useState<string | null>(null); // the clip whose edit is loaded: saving waits for it
+  const savedJson = useRef('');
   useEffect(() => {
     if (!clip) return;
-    loadingDraft.current = true;
-    setName(
-      `${clip.path
-        .split('/')
-        .pop()!
-        .replace(/\.[^.]+$/, '')} edit`,
-    );
-    fullLength.current = false;
-    try {
-      const d = JSON.parse(localStorage.getItem(draftKey!) || 'null');
-      if (!d) {
-        fullLength.current = true; // a clip with no draft starts as long as the clip itself (up to 3 minutes)
-        return;
+    setReadyKey(null);
+    let gone = false;
+    const key = draftKey!;
+    const local = () => {
+      try {
+        return JSON.parse(localStorage.getItem(key) || 'null');
+      } catch {
+        return null; // storage blocked
       }
-      setSong(d.song);
-      setSongAt(d.songAt);
-      setStart(d.start);
-      setDuration(d.duration);
-      setFormat(d.format);
-      setFit(d.fit);
-      setLook(d.look);
-      setCaps(d.caps);
-      setLyrics(d.lyrics);
-      setCapStyle(d.capStyle);
-      setMore(d.more || []);
-      setPace(d.pace || 'off');
-      setName(d.name);
-    } catch {
-      // no draft or storage blocked: start fresh
-    }
-  }, [clip]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (loadingDraft.current) {
-      loadingDraft.current = false;
-      return;
-    }
-    try {
-      if (draftKey)
-        localStorage.setItem(
-          draftKey,
-          JSON.stringify({ song, songAt, start, duration, format, fit, look, caps, lyrics, capStyle, name, more, pace }),
+    };
+    api(`/api/video/draft?space=${encodeURIComponent(clip.space)}&path=${encodeURIComponent(clip.path)}`)
+      .catch(() => null)
+      .then((saved: { draft: Record<string, unknown> } | null) => {
+        if (gone) return;
+        const d = saved?.draft || local();
+        setName(
+          `${clip.path
+            .split('/')
+            .pop()!
+            .replace(/\.[^.]+$/, '')} edit`,
         );
+        fullLength.current = !d; // a clip with no edit yet starts as long as the clip itself (up to 3 minutes)
+        setCaps([]);
+        setLyrics('');
+        setMore([]);
+        setPace('off');
+        if (d) {
+          setSong(d.song);
+          setSongAt(d.songAt);
+          setStart(d.start);
+          setDuration(d.duration);
+          setFormat(d.format);
+          setFit(d.fit);
+          setLook(d.look);
+          setCaps(d.caps || []);
+          setLyrics(d.lyrics || '');
+          setCapStyle(d.capStyle);
+          setMore(d.more || []);
+          setPace(d.pace || 'off');
+          if (d.name) setName(d.name);
+        }
+        savedJson.current = saved ? JSON.stringify(saved.draft) : '';
+        setReadyKey(key);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [clip]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [saveNote, setSaveNote] = useState('');
+  useEffect(() => {
+    if (!draftKey || readyKey !== draftKey) return;
+    const draft = { song, songAt, start, duration, format, fit, look, caps, lyrics, capStyle, name, more, pace };
+    const json = JSON.stringify(draft);
+    if (json === savedJson.current) return;
+    try {
+      localStorage.setItem(draftKey, json);
     } catch {
-      // storage full or blocked: the draft just isn't kept
+      // storage full or blocked: the server copy is the one that counts
     }
-  }, [draftKey, song, songAt, start, duration, format, fit, look, caps, lyrics, capStyle, name, more, pace]);
+    setSaveNote('Saving...');
+    const ref = clip!;
+    const timer = setTimeout(
+      () =>
+        api('/api/video/draft', { method: 'PUT', body: JSON.stringify({ clip: ref, draft }) }).then(
+          () => {
+            savedJson.current = json;
+            setSaveNote(`Saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
+          },
+          () => setSaveNote('Saved on this device only'),
+        ),
+      800,
+    );
+    return () => clearTimeout(timer);
+  }, [readyKey, draftKey, song, songAt, start, duration, format, fit, look, caps, lyrics, capStyle, name, more, pace]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The song's waveform, to pick where it starts (the light MP3 copy for WAV / AIFF / FLAC)
   useEffect(() => {
@@ -409,15 +766,15 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     if (video.current && !multi) video.current.currentTime = start + s;
     if (audio.current) audio.current.currentTime = songAt + s;
   };
-  const play = () => {
+  const play = (from?: number) => {
     if (!video.current) return;
-    if (playing) {
+    if (playing && from === undefined) {
       video.current.pause();
       audio.current?.pause();
       for (const o of Object.values(vids.current)) o?.pause();
       return setPlaying(false);
     }
-    seek(t >= duration ? 0 : t);
+    seek(from ?? (t >= duration ? 0 : t));
     video.current.muted = !!song; // the song replaces the clip's own sound, like the render
     if (!multi) video.current.play().catch(() => {});
     audio.current?.play().catch(() => {});
@@ -466,7 +823,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     setTap({ byWord, times: [] });
     if (playing) play();
     seek(0);
-    setTimeout(play, 50);
+    setTimeout(() => play(), 50);
     setMsg(`Tap on every ${byWord ? 'word' : 'line'} as it's sung: the button, T or Enter.`);
   };
   // Lyric lines + when each word (or each line) starts -> captions that hold until the next line
@@ -586,7 +943,6 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
     if (times.length >= tapUnits.length) finishTap(times);
     else setTap({ ...tap, times });
   };
-  const setCap = (id: string, k: keyof Cap, v: string | number) => setCaps(caps.map((c) => (c.id === id ? { ...c, [k]: v } : c)));
 
   // One tap: format, fill, look and a caption set to start from
   const lyricTemplate = (tp: (typeof LYRIC_TEMPLATES)[number]) => {
@@ -1040,7 +1396,7 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
             )}
           </div>
           <div style={{ display: 'flex', gap: 4, alignItems: 'center', width: W * scale }}>
-            <button style={narrow ? { ...button, minWidth: 40, minHeight: 32 } : button} disabled={!clip} onClick={play}>
+            <button style={narrow ? { ...button, minWidth: 40, minHeight: 32 } : button} disabled={!clip} onClick={() => play()}>
               {playing ? '❚❚' : '▶'}
             </button>
             <input
@@ -1150,6 +1506,120 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
                 )),
               )}
             </>
+          )}
+          {show('lyrics') && (
+            <fieldset style={fs}>
+              <legend>Lyrics</legend>
+              {caps.length > 0 ? (
+                <LyricSheet
+                  caps={caps}
+                  setCaps={setCaps}
+                  t={t}
+                  duration={duration}
+                  playing={playing}
+                  narrow={narrow}
+                  onSeek={seek}
+                  onPlayFrom={(at) => play(at)}
+                  capStyle={capStyle}
+                  saveNote={saveNote}
+                />
+              ) : (
+                <div style={{ color: '#555' }}>
+                  Paste the lyrics, one line each, then time them: by ear, by tapping along, or spread evenly.
+                </div>
+              )}
+              {(() => {
+                const paste = (
+                  <>
+                    <textarea
+                      rows={caps.length ? 4 : 5}
+                      value={lyrics}
+                      onChange={(e) =>
+                        setLyrics(
+                          e.target.value
+                            .replace(/&#39;|&apos;/g, "'")
+                            .replace(/&quot;/g, '"')
+                            .replace(/&amp;/g, '&'),
+                        )
+                      }
+                      placeholder="Your lyrics, one line each. Leave empty and Auto timing writes down what it hears (into the lines above, not here)"
+                      style={{ ...inp, width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
+                    />
+                    <div style={rowS}>
+                      Style
+                      <select
+                        style={inp}
+                        value={capStyle}
+                        title="The style for these lyrics: lines already timed keep their times"
+                        onChange={(e) => {
+                          const st = e.target.value as TextStyle;
+                          setCapStyle(st);
+                          setCaps(caps.map((c) => ({ ...c, style: st, size: styleSize(st) })));
+                        }}
+                      >
+                        {TEXT_STYLES.map(([st, label]) => (
+                          <option key={st} value={st}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      {tap ? (
+                        <>
+                          <button style={{ ...button, fontWeight: 700, minWidth: 140 }} onClick={tapNow} title="T or Enter">
+                            TAP: {tapUnits[tap.times.length]}
+                          </button>
+                          <span>
+                            {tap.times.length}/{tapUnits.length}
+                          </span>
+                          <button style={button} onClick={() => finishTap(tap.times)}>
+                            Stop
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            style={{ ...button, fontWeight: 700 }}
+                            disabled={(!song && !clip) || hearing}
+                            onClick={() => autoTime()}
+                            title="The server listens to the song (or the clip itself when there is no song) and times every word. Paste the lyrics first for your spelling, or leave them empty to write down what it hears"
+                          >
+                            {hearing ? 'Listening...' : 'Auto timing'}
+                          </button>
+                          <button
+                            style={button}
+                            disabled={(!song && !clip) || hearing || !lyrics.trim()}
+                            onClick={() => autoTime(true)}
+                            title="Lay your pasted lyrics straight on the vocal, letter by letter, without listening first (no check against what's heard). For when Auto timing gives rough timing"
+                          >
+                            Lyrics only
+                          </button>
+                          <button
+                            style={button}
+                            disabled={!clip || !lyrics.trim()}
+                            onClick={startTap}
+                            title="Play the edit and tap along to time the lyrics"
+                          >
+                            Tap timing
+                          </button>
+                          <button style={button} disabled={!lyrics.trim()} onClick={spread}>
+                            Spread evenly
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                );
+                // once there are timed lines, pasting again is folded away (it starts the timing over)
+                return caps.length && !tap ? (
+                  <details>
+                    <summary style={{ cursor: 'pointer' }}>Paste lyrics again or re-time them (replaces the lines above)</summary>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>{paste}</div>
+                  </details>
+                ) : (
+                  paste
+                );
+              })()}
+            </fieldset>
           )}
           {show('frame') && (
             <fieldset style={fs}>
@@ -1285,173 +1755,6 @@ const Editor: React.FC<{ initial?: FileRef }> = ({ initial }) => {
                       ? 'No steady beat found in this song, so there is nothing to cut on.'
                       : 'Finding the beat...'
                     : `${grid.bpm} BPM${multi ? ` · ${pieces.length} cuts across ${clips.length} clips` : ''}`}
-              </div>
-            </fieldset>
-          )}
-          {show('lyrics') && (
-            <fieldset style={fs}>
-              <legend>Captions</legend>
-              <textarea
-                rows={3}
-                value={lyrics}
-                onChange={(e) =>
-                  setLyrics(
-                    e.target.value
-                      .replace(/&#39;|&apos;/g, "'")
-                      .replace(/&quot;/g, '"')
-                      .replace(/&amp;/g, '&'),
-                  )
-                }
-                placeholder="Your lyrics, one line each. Leave empty and Auto timing writes down what it hears (into the captions, not here)"
-                style={{ ...inp, width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
-              />
-              <div style={rowS}>
-                Style
-                <select
-                  style={inp}
-                  value={capStyle}
-                  title="The style for these captions: the ones already timed keep their times"
-                  onChange={(e) => {
-                    const st = e.target.value as TextStyle;
-                    setCapStyle(st);
-                    setCaps(caps.map((c) => ({ ...c, style: st, size: styleSize(st) })));
-                  }}
-                >
-                  {TEXT_STYLES.map(([s, label]) => (
-                    <option key={s} value={s}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <button style={button} disabled={!lyrics.trim()} onClick={spread}>
-                  Spread over clip
-                </button>
-                {tap ? (
-                  <>
-                    <button style={{ ...button, fontWeight: 700, minWidth: 140 }} onClick={tapNow} title="T or Enter">
-                      TAP: {tapUnits[tap.times.length]}
-                    </button>
-                    <span>
-                      {tap.times.length}/{tapUnits.length}
-                    </span>
-                    <button style={button} onClick={() => finishTap(tap.times)}>
-                      Stop
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    style={button}
-                    disabled={(!song && !clip) || hearing}
-                    onClick={() => autoTime()}
-                    title="The server listens to the song (or the clip itself when there is no song) and times every word. Paste the lyrics first for your spelling, or leave them empty to write down what it hears"
-                  >
-                    {hearing ? 'Listening...' : 'Auto timing'}
-                  </button>
-                )}
-                {!tap && (
-                  <button
-                    style={button}
-                    disabled={(!song && !clip) || hearing || !lyrics.trim()}
-                    onClick={() => autoTime(true)}
-                    title="Lay your pasted lyrics straight on the vocal, letter by letter, without listening first (no check against what's heard). For when Auto timing gives rough timing"
-                  >
-                    Lyrics only
-                  </button>
-                )}
-                {!tap && (
-                  <button
-                    style={button}
-                    disabled={!clip || !lyrics.trim()}
-                    onClick={startTap}
-                    title="Play the edit and tap along to time the lyrics"
-                  >
-                    Tap timing
-                  </button>
-                )}
-                <button
-                  style={button}
-                  onClick={() =>
-                    setCaps([
-                      ...caps,
-                      {
-                        id: newId(),
-                        text: 'text',
-                        start: Math.round(t * 10) / 10,
-                        end: Math.min(duration, Math.round(t * 10) / 10 + 2),
-                        style: capStyle,
-                        size: 60,
-                        y: 50,
-                      },
-                    ])
-                  }
-                >
-                  + Caption at {t.toFixed(1)}s
-                </button>
-                {caps.length > 0 && (
-                  <span style={{ display: 'flex', gap: 2, alignItems: 'center' }} title="Move every caption and word earlier or later">
-                    All timing:
-                    <button style={button} onClick={() => setCaps(shiftCaps(caps, -0.1, duration))}>
-                      -0.1s
-                    </button>
-                    <button style={button} onClick={() => setCaps(shiftCaps(caps, 0.1, duration))}>
-                      +0.1s
-                    </button>
-                  </span>
-                )}
-              </div>
-              <div style={{ maxHeight: 180, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {caps.map((c) => (
-                  <div key={c.id} style={{ ...rowS, background: t >= c.start && t < c.end ? '#ffffe1' : undefined }}>
-                    <input
-                      style={{ ...inp, flex: 1, minWidth: 90 }}
-                      value={c.text}
-                      onChange={(e) => setCap(c.id, 'text', e.target.value)}
-                    />
-                    <input
-                      type="number"
-                      style={{ ...inp, width: 52 }}
-                      step={0.1}
-                      value={c.start}
-                      onChange={(e) => setCap(c.id, 'start', num(e.target.value, 0, duration))}
-                    />
-                    –
-                    <input
-                      type="number"
-                      style={{ ...inp, width: 52 }}
-                      step={0.1}
-                      value={c.end}
-                      onChange={(e) => setCap(c.id, 'end', num(e.target.value, 0, duration))}
-                    />
-                    <select style={inp} value={c.style} onChange={(e) => setCap(c.id, 'style', e.target.value)}>
-                      {TEXT_STYLES.map(([s, label]) => (
-                        <option key={s} value={s}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="range"
-                      min={20}
-                      max={200}
-                      value={c.size}
-                      title="Size"
-                      onChange={(e) => setCap(c.id, 'size', +e.target.value)}
-                      style={{ width: 60 }}
-                    />
-                    <input
-                      type="range"
-                      min={5}
-                      max={95}
-                      value={c.y}
-                      title="Height"
-                      onChange={(e) => setCap(c.id, 'y', +e.target.value)}
-                      style={{ width: 60 }}
-                    />
-                    <button style={button} onClick={() => setCaps(caps.filter((x) => x.id !== c.id))}>
-                      ×
-                    </button>
-                  </div>
-                ))}
               </div>
             </fieldset>
           )}
