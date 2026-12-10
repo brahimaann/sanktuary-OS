@@ -2589,7 +2589,11 @@ async function scanReleaseNow(r, by) {
       byKey.set(key, t);
       found.added.push(t.title);
     }
-    const best = g.files.sort(
+    // Each upload is the song's latest: a file new since the last scan wins over the ones already on the song
+    // (unless it's only an instrumental / acapella of it); in a batch of new files the names decide
+    const known = (x) => [t.bounce, ...(t.earlier || [])].some((e) => e && e.space === x.space && e.path === x.path);
+    const fresh = g.files.filter((f) => !known(ref(f.rel)) && !f.variant);
+    const best = (t.bounce && fresh.length ? fresh : g.files).sort(
       (a, b) =>
         a.variant - b.variant ||
         b.version - a.version ||
@@ -2598,9 +2602,8 @@ async function scanReleaseNow(r, by) {
     )[0];
     const next = ref(best.rel);
     // The rest of the batch (take 1 when take 3 and mix 2 came in together) stays on the song as earlier takes and
-    // mixes for A/B, instead of sitting unlinked in the folder
-    const known = (x) => [t.bounce, ...(t.earlier || [])].some((e) => e && e.space === x.space && e.path === x.path);
-    for (const f of g.files.slice(1).reverse()) {
+    // mixes, instead of sitting unlinked in the folder
+    for (const f of [...g.files].reverse()) {
       const x = ref(f.rel);
       if (known(x) || x.path === next.path) continue;
       t.earlier = [{ space: x.space, path: x.path, at: new Date(f.mtime).toISOString(), by }, ...(t.earlier || [])].slice(0, 30);
@@ -10877,6 +10880,23 @@ async function videoApi(req, res, url) {
       fail(400, 'Too many caption changes for one video (600 at most)');
     }
     return json(res, { count: up.pngs.length });
+  }
+  // Each video's edit (lyrics, caption timings, look, song...) saved for everyone who can see the clip, so reopening
+  // it on any device brings it back: data/video-drafts/<sha1 of space/path>.json
+  if (what === 'draft' && (req.method === 'GET' || req.method === 'PUT')) {
+    const input = req.method === 'PUT' ? await jsonBody(req) : null;
+    const ref = input ? input.clip : { space: url.searchParams.get('space'), path: url.searchParams.get('path') };
+    const space = spacesFor(user, cfg, await loadStatus()).find((s) => s.id === String(ref?.space || '')) || fail(404, 'No such space');
+    if (RANK[space.rights] < RANK.view) fail(403, `You can't see ${space.name}`);
+    locateIn(space, String(ref.path || '')); // the path is safe and not in a sealed folder
+    const file = `video-drafts/${createHash('sha1').update(`${space.id}/${ref.path}`).digest('hex')}.json`;
+    if (!input) return json(res, await readJson(file, null));
+    const draft = input.draft && typeof input.draft === 'object' ? input.draft : fail(400, 'Nothing to save');
+    if (JSON.stringify(draft).length > 300_000) fail(413, 'That edit is too big to save');
+    await mkdir(join(DATA, 'video-drafts'), { recursive: true });
+    const saved = { draft, by: user.username, updated: new Date().toISOString() };
+    await saveJson(file, saved);
+    return json(res, saved);
   }
   if (!(req.method === 'POST' && (what === 'render' || what === 'words'))) fail(404, 'Unknown video action');
 

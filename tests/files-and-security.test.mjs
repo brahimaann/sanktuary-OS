@@ -885,6 +885,18 @@ try {
       /New bounce of Summer Nights: Summer_Nights_v2/.test(n.text),
     ),
   );
+  // No "new version" step: whatever is uploaded last is the song's latest, even if its name ranks lower
+  await up('bob', 'up', 'Albums/Folder Album/Bounces/Summer Nights v1 redo.wav', 'RIFF3');
+  fts =
+    (await tracksWhen((x) => x.find((t) => t.title === 'Summer Nights')?.bounce?.path.endsWith('v1 redo.wav'))) ||
+    (await tracksOf('bob', folderAlbum.id));
+  const nights1 = fts.find((t) => t.title === 'Summer Nights');
+  check('the newest upload becomes the bounce', nights1?.bounce?.path.endsWith('v1 redo.wav'), nights1?.bounce?.path);
+  check(
+    'the one it replaced stays on the song',
+    nights1?.earlier?.some((e) => e.path.endsWith('v2_master.wav')) && fts.length === 2,
+    JSON.stringify(nights1?.earlier),
+  );
   // Project, BPM, stems and cover, found by a manual scan
   mkdirSync(join(albumDir, 'Projects', 'Summer Nights Project'), { recursive: true });
   writeFileSync(
@@ -3692,6 +3704,22 @@ ${thisYear}-03;Comma Song;0,456`,
       ...over,
     });
   check('renders need a login', (await fetch(B + '/api/video/render', { method: 'POST', body: '{}' })).status === 401);
+  // Each video's edit (lyrics + timings) is saved on the server and comes back for whoever can see the clip
+  const draftClip = { space: 'up', path: 'clip.mp4' };
+  const draftBody = { lyrics: 'keep going', caps: [{ id: 'a', text: 'keep going', start: 0.5, end: 2, words: [0.5, 1.1] }] };
+  check('a video edit saves', (await call('bob', '/api/video/draft', 'PUT', { clip: draftClip, draft: draftBody })).status === 200);
+  const gotDraft = JSON.parse((await call('alice', '/api/video/draft?space=up&path=clip.mp4')).text);
+  check('a video edit comes back with its timings', gotDraft?.draft?.caps?.[0]?.words?.[1] === 1.1 && gotDraft.by === 'bob');
+  check('no edit yet is empty', (await call('bob', '/api/video/draft?space=up&path=other.mp4')).text === 'null');
+  check(
+    "someone who can't see the space can't read or write its edits",
+    (await call('carol', '/api/video/draft?space=up&path=clip.mp4')).status >= 403 &&
+      (await call('carol', '/api/video/draft', 'PUT', { clip: draftClip, draft: {} })).status >= 403,
+  );
+  check(
+    'a video edit path cannot climb out',
+    (await call('bob', '/api/video/draft', 'PUT', { clip: { space: 'up', path: '../x.mp4' }, draft: {} })).status === 400,
+  );
   check('only known looks', (await renderJob('bob', { look: 'curves=all=0/1' })).status === 400);
   check('only known formats (prototype names too)', (await renderJob('bob', { format: '__proto__' })).status === 400);
   check(

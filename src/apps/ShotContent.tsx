@@ -350,97 +350,168 @@ export const ContentList: React.FC<{
 };
 
 /** Footage as pictures: a tile per item, the edit if there is one (else what was shot), with where it's at on it.
- * Tap a tile to open it: a video in the Video Editor, a picture in its viewer. Nothing shot yet shows as an empty frame. */
+ * Tap a video to watch it right here (Edit video takes it to the Video Editor); a picture opens in its viewer.
+ * Nothing shot yet shows as an empty frame. */
 export const FootageGrid: React.FC<{ items: { item: ContentItem; song?: string }[]; size?: number }> = ({ items, size = 150 }) => {
   const { getToken } = useAuth();
   const openRef = useOpenRef();
   const { openWindow } = useWindowManager();
   const [token, setToken] = useState('');
+  const [watching, setWatching] = useState<string | null>(null); // the item playing above the grid
   useEffect(() => {
     getToken().then((x) => setToken(x || ''));
   }, [getToken]);
-  const open = (r: FileRef) => {
+  const isVid = (r?: FileRef | null) => !!r && /\.(mp4|m4v|mov|webm)$/i.test(r.path);
+  const fileOf = (x: ContentItem) => x.edit || x.file;
+  const openFile = (r: FileRef) => {
     const parts = r.path.split('/');
     const name = parts[parts.length - 1];
-    if (/\.(mp4|m4v|mov|webm)$/i.test(name))
-      return openWindow({
-        id: `video-editor-${r.space}-${r.path}`,
-        title: `Video Editor - ${name}`,
-        icon: '/images/icons/video-16x16.png?v=2',
-        appType: 'video-editor',
-        appProps: { clip: r },
-        width: 960,
-        height: 680,
-      });
     openRef({ kind: 'file', title: name, app: r.space, dir: parts.slice(0, -1), name });
   };
+  const editVideo = (r: FileRef) =>
+    openWindow({
+      id: `video-editor-${r.space}-${r.path}`,
+      title: `Video Editor - ${r.path.split('/').pop()}`,
+      icon: '/images/icons/video-16x16.png?v=2',
+      appType: 'video-editor',
+      appProps: { clip: r },
+      width: 960,
+      height: 680,
+    });
+  const open = (x: ContentItem) => {
+    const f = fileOf(x);
+    if (!f) return;
+    if (isVid(f)) return setWatching(watching === x.id ? null : x.id);
+    openFile(f);
+  };
+  const videos = items.filter(({ item }) => isVid(fileOf(item)));
+  const at = videos.findIndex(({ item }) => item.id === watching);
+  const cur = at >= 0 ? videos[at] : null;
+  const curFile = cur && fileOf(cur.item)!;
   if (!items.length) return null;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))`, gap: 8 }}>
-      {items.map(({ item: x, song }) => {
-        const f = x.edit || x.file;
-        const name = f?.path.split('/').pop() || '';
-        const src = f && token ? `${fileUrl(f.space, f.path.split('/'))}?${hasThumb(name) ? 'thumb&' : ''}t=${token}` : '';
-        const video = fileKind(name) === 'video';
-        return (
-          <button
-            key={x.id}
-            onClick={() => f && open(f)}
-            disabled={!f}
-            title={f ? `Open ${name}` : `${x.title}: not shot yet`}
-            style={{ all: 'unset', cursor: f ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}
-          >
-            <div
-              style={{
-                aspectRatio: '4 / 5',
-                background: '#000',
-                border: f ? '1px solid #000' : '1px dashed #808080',
-                position: 'relative',
-                overflow: 'hidden',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#fff',
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {cur && curFile && (
+        <div style={{ border: '1px solid #000', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ background: '#000', display: 'flex', justifyContent: 'center' }}>
+            {token && (
+              <video
+                key={curFile.space + curFile.path}
+                src={`${fileUrl(curFile.space, curFile.path.split('/'))}?t=${token}`}
+                controls
+                autoPlay
+                playsInline
+                style={{ display: 'block', width: '100%', maxHeight: 'min(60vh, 480px)', background: '#000' }}
+              />
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', padding: 6, flexWrap: 'wrap' }}>
+            <b style={{ flex: 1, minWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={curFile.path}>
+              {cur.item.title || curFile.path.split('/').pop()}
+              <span style={{ fontWeight: 400, opacity: 0.7 }}> · {[cur.item.status, cur.song].filter(Boolean).join(' · ')}</span>
+            </b>
+            {videos.length > 1 && (
+              <>
+                <button style={button} disabled={at <= 0} onClick={() => setWatching(videos[at - 1].item.id)} title="The video before">
+                  ‹
+                </button>
+                <button
+                  style={button}
+                  disabled={at >= videos.length - 1}
+                  onClick={() => setWatching(videos[at + 1].item.id)}
+                  title="The next video"
+                >
+                  ›
+                </button>
+              </>
+            )}
+            <button
+              style={{ ...button, fontWeight: 700 }}
+              onClick={() => {
+                setWatching(null); // stop it playing under the editor
+                editVideo(curFile);
               }}
+              title="Cut it, add lyrics: picks up where it was left"
             >
-              {src && video ? (
-                <video
-                  src={`${src}#t=0.5`}
-                  preload="metadata"
-                  muted
-                  playsInline
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              ) : src && hasThumb(name) ? (
-                <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                <span style={{ opacity: 0.7 }}>{f ? name.split('.').pop()?.toUpperCase() : 'to shoot'}</span>
-              )}
-              {video && (
-                <span style={{ position: 'absolute', left: 4, bottom: 4, background: '#000', color: '#fff', padding: '0 4px' }}>▶</span>
-              )}
-              <span
+              Edit video
+            </button>
+            <button style={button} onClick={() => openFile(curFile)} title="Open the file itself">
+              Open file
+            </button>
+            <button style={button} onClick={() => setWatching(null)} title="Close">
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))`, gap: 8 }}>
+        {items.map(({ item: x, song }) => {
+          const f = x.edit || x.file;
+          const name = f?.path.split('/').pop() || '';
+          const src = f && token ? `${fileUrl(f.space, f.path.split('/'))}?${hasThumb(name) ? 'thumb&' : ''}t=${token}` : '';
+          const video = fileKind(name) === 'video';
+          return (
+            <button
+              key={x.id}
+              onClick={() => open(x)}
+              disabled={!f}
+              title={f ? (video ? `Watch ${name}` : `Open ${name}`) : `${x.title}: not shot yet`}
+              style={{ all: 'unset', cursor: f ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}
+            >
+              <div
                 style={{
-                  position: 'absolute',
-                  right: 4,
-                  top: 4,
-                  background: '#fff',
-                  color: '#000',
-                  padding: '0 4px',
-                  fontSize: 10,
-                  fontWeight: 700,
+                  aspectRatio: '4 / 5',
+                  background: '#000',
+                  border: f ? '1px solid #000' : '1px dashed #808080',
+                  outline: x.id === watching ? '2px solid #000' : undefined,
+                  outlineOffset: 1,
+                  position: 'relative',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#fff',
                 }}
               >
-                {x.status.toUpperCase()}
+                {src && video ? (
+                  <video
+                    src={`${src}#t=0.5`}
+                    preload="metadata"
+                    muted
+                    playsInline
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : src && hasThumb(name) ? (
+                  <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <span style={{ opacity: 0.7 }}>{f ? name.split('.').pop()?.toUpperCase() : 'to shoot'}</span>
+                )}
+                {video && (
+                  <span style={{ position: 'absolute', left: 4, bottom: 4, background: '#000', color: '#fff', padding: '0 4px' }}>▶</span>
+                )}
+                <span
+                  style={{
+                    position: 'absolute',
+                    right: 4,
+                    top: 4,
+                    background: '#fff',
+                    color: '#000',
+                    padding: '0 4px',
+                    fontSize: 10,
+                    fontWeight: 700,
+                  }}
+                >
+                  {x.status.toUpperCase()}
+                </span>
+              </div>
+              <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title || name}</b>
+              <span style={{ fontSize: 10, opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {[x.kind, song].filter(Boolean).join(' · ')}
               </span>
-            </div>
-            <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title || name}</b>
-            <span style={{ fontSize: 10, opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {[x.kind, song].filter(Boolean).join(' · ')}
-            </span>
-          </button>
-        );
-      })}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };
