@@ -7,7 +7,7 @@ import { useWindowManager } from '../wm/manager';
 import { getCookie } from '../utils/cookies';
 import { useTeamLogin } from '../utils/teamLogin';
 import { FONT, button, extsOf, fileIcon, fileKind, shell, formatSize, hasThumb, isRaw, isTouch } from './fileTypes';
-import { RANK, Rights } from '../utils/api';
+import { RANK, Rights, useApi, useMe } from '../utils/api';
 import { dialog } from '../utils/dialog';
 import { uploadFiles } from '../utils/upload';
 import { DRAG_FILE, Ref } from '../utils/refs';
@@ -90,6 +90,8 @@ const PAGE = 500; // rows drawn at once; huge folders (sample packs) draw the re
 const TeamFiles: React.FC<TeamFilesProps> = ({ app, name, initialPath }) => {
   const { isLoaded, isSignedIn, getToken, userId } = useAuth();
   const { openWindow } = useWindowManager();
+  const { me } = useMe();
+  const api = useApi();
   const [path, setPath] = useState<string[]>(initialPath || []);
 
   // Favourite folders (saved to your account, so every device has them), recent folders and the folder each space
@@ -579,6 +581,29 @@ const TeamFiles: React.FC<TeamFilesProps> = ({ app, name, initialPath }) => {
   const pickFound = found?.find((e) => idOf(e) === selected);
   const pickRaw = pick && rawOf.get(idOf(pick));
   const others = recent.filter((r) => !(r.space === app && r.path === here));
+  /** A hidden Shop draft from this photo: its picture, and the full-size file kept for the printer. */
+  const sellAsPrint = async () => {
+    if (!pick) return;
+    const title = (await dialog.prompt('Name of the print:', pick.name.replace(/\.[^.]+$/, ''), { title: 'Sell as print' }))?.trim();
+    if (!title) return;
+    try {
+      await api('/api/shop/products', {
+        method: 'POST',
+        body: JSON.stringify({ title, category: 'prints', file: { space: app, path: full(pick).join('/') } }),
+      });
+      dialog.done('Draft made');
+      if (await dialog.confirm(`"${title}" is a hidden draft in the Shop. Add its sizes and put it on sale now?`, { ok: 'Open Shop' }))
+        openWindow({
+          id: 'admin-panel',
+          title: 'Admin Panel',
+          icon: '/images/icons/settings-16x16.png?v=2',
+          appType: 'admin',
+          appProps: { page: 'Shop & pool' },
+        });
+    } catch (e) {
+      dialog.alert((e as Error).message);
+    }
+  };
   const where = `\\\\SANKTUARY\\${[name, ...path].join('\\')}`;
 
   const renameSelected = async () => {
@@ -767,6 +792,15 @@ const TeamFiles: React.FC<TeamFilesProps> = ({ app, name, initialPath }) => {
             </MenuItem>
           )}
           {pick && can('edit') && <MenuItem onClick={renameSelected}>Rename...</MenuItem>}
+          {pick && !pick.isDir && me?.admin && hasThumb(pick.name) && (
+            <MenuItem
+              icon="plus"
+              title="Makes a hidden draft in the Shop with this photo as its picture and print file"
+              onClick={sellAsPrint}
+            >
+              Sell as print...
+            </MenuItem>
+          )}
           {pick && !pick.isDir && (
             <MenuItem icon="archive" onClick={showVersions}>
               Versions

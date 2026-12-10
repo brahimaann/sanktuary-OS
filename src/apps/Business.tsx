@@ -1312,6 +1312,10 @@ type Order = {
   kind: string;
   qty: number;
   amount: number;
+  size?: string;
+  numbers?: number[];
+  edition?: number;
+  printFile?: { space: string; path: string };
   status: string;
   paid?: string;
   note?: string;
@@ -1349,7 +1353,13 @@ const Orders: React.FC<{ b: B; setMsg: (m: string) => void }> = ({ b, setMsg }) 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <b>
                 {o.qty} × {o.title}
+                {o.size && ` (${o.size})`}
               </b>
+              {o.numbers && (
+                <span>
+                  no. {o.numbers.join(', ')} of {o.edition}
+                </span>
+              )}
               <span>{usd(o.amount)}</span>
               <span style={{ color: '#555' }}>{o.paid ? new Date(o.paid).toLocaleString() : ''}</span>
               <span style={{ flex: 1 }} />
@@ -1376,6 +1386,7 @@ const Orders: React.FC<{ b: B; setMsg: (m: string) => void }> = ({ b, setMsg }) 
               {o.customer?.name} · <a href={`mailto:${o.customer?.email}`}>{o.customer?.email}</a>
               {o.kind === 'digital' && ' · digital, delivered automatically'}
             </div>
+            {o.printFile && <div style={{ color: '#555' }}>Print file: {o.printFile.path}</div>}
             {a && (
               <div style={{ whiteSpace: 'pre-line', fontFamily: 'Consolas, monospace' }}>
                 {[o.customer?.shipTo, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(' '), a.country]

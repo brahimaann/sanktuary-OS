@@ -2989,6 +2989,72 @@ try {
   check('shop pages load', (await fetch(B + '/shop')).status === 200 && (await fetch(B + `/shop/${tee.slug}`)).status === 200);
   check('checkouts expire before their hold ends', Number(teeCall.form.get('expires_at')) > Date.now() / 1000 + 29 * 60);
 
+  // Print shop: sizes with their own prices, a numbered edition, the print file on the order
+  const print = JSON.parse(
+    (
+      await call('alice', '/api/shop/products', 'POST', {
+        title: 'Lake Street',
+        category: 'prints',
+        file: { space: 'ed', path: 'pic.png' },
+      })
+    ).text,
+  );
+  check(
+    'two sizes cannot share a name',
+    (
+      await call('alice', `/api/shop/products/${print.id}`, 'PATCH', {
+        sizes: [
+          { label: 'A', price: 1 },
+          { label: 'A', price: 2 },
+        ],
+      })
+    ).status === 400,
+  );
+  await call('alice', `/api/shop/products/${print.id}`, 'PATCH', {
+    sizes: [
+      { label: '11×14', price: 55 },
+      { label: '8×10', price: 35 },
+    ],
+    edition: 3,
+    active: true,
+  });
+  const pv = (await (await fetch(B + '/api/shop')).json()).products.find((p) => p.id === print.id);
+  check('a print shows its sizes, "from" price and edition', pv.sizes.length === 2 && pv.price === 35 && pv.edition === 3 && pv.left === 3);
+  check(
+    'a print with sizes needs one picked',
+    (await fetch(B + `/api/shop/${print.slug}/buy`, { method: 'POST', body: '{}' })).status === 400,
+  );
+  await fetch(B + `/api/shop/${print.slug}/buy`, {
+    method: 'POST',
+    headers: { 'cf-connecting-ip': '198.51.100.7' },
+    body: '{"qty":2,"size":"11×14"}',
+  });
+  const printCall = stripeCalls[stripeCalls.length - 1];
+  check(
+    'the picked size sets the price and the name at Stripe',
+    printCall.form.get('line_items[0][price_data][unit_amount]') === '5500' &&
+      printCall.form.get('line_items[0][price_data][product_data][name]') === 'Lake Street (11×14)',
+  );
+  await stripeHook({
+    id: `cs_test_${stripeCalls.indexOf(printCall) + 1}`,
+    payment_status: 'paid',
+    amount_total: 11000,
+    customer_details: { name: 'Nia', email: 'n@example.com' },
+    metadata: { order: printCall.form.get('metadata[order]') },
+  });
+  const printOrder = JSON.parse((await biz('alice', '/orders')).text).find((o) => o.product === print.id);
+  check(
+    'a paid edition order gets its numbers, size and print file',
+    printOrder.numbers.join() === '1,2' &&
+      printOrder.edition === 3 &&
+      printOrder.size === '11×14' &&
+      printOrder.printFile.path === 'pic.png',
+  );
+  check(
+    'an edition cannot shrink below what sold',
+    (await call('alice', `/api/shop/products/${print.id}`, 'PATCH', { edition: 1 })).status === 400,
+  );
+
   // Capsule drops: on sale from a set time, checkout holds so a limited drop can't oversell, The Vault
   const cap = JSON.parse((await call('alice', '/api/shop/products', 'POST', { title: 'Capsule Hoodie', price: 80, stock: 3 })).text);
   check(
