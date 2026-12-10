@@ -275,7 +275,7 @@ try {
   const mood = (await call('bob', '/api/boards', 'POST', { name: 'October mood', template: 'month' })).data;
   const moodFile = join(dir, 'data', 'boards', mood.id, 'board.json');
   const moodSaved = JSON.parse(readFileSync(moodFile, 'utf8'));
-  check('the template has the four mood lanes', moodSaved.items.map((i) => i.text).join() === '🔥 HYPE,😎 COOL,😢 SAD,✨ BEAUTIFUL');
+  check('the template has the four mood lanes', moodSaved.items.map((i) => i.text).join() === 'HYPE,COOL,SAD,BEAUTIFUL');
   // The team drops a note under SAD and a team file (never public) under HYPE
   const sadNote = { id: 'note1', type: 'note', x: 2450, y: 200, w: 200, h: 120, z: 1, text: 'rainy bus stop' };
   const teamFile = { id: 'file1', type: 'file', x: 0, y: 200, w: 200, h: 120, z: 1, src: '/api/files/team/secret.png', name: 'secret.png' };

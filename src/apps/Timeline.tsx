@@ -144,6 +144,8 @@ const TimelineApp: React.FC = () => {
     const past = (i.end || i.start) < now;
     rows.push(
       <div
+        role="button"
+        tabIndex={0}
         key={i.id}
         onClick={() =>
           i.source === 'opportunities'
@@ -497,7 +499,7 @@ const EntryPanel: React.FC<{
       {canManage && (
         <div style={{ display: 'flex', gap: 6 }}>
           <button style={button} onClick={() => setChoosing('members')}>
-            {e.members ? `🔒 ${e.members.length + 1} people can see this` : 'Everyone can see this'}...
+            {e.members ? <IconLabel icon="lock">{e.members.length + 1} people can see this</IconLabel> : 'Everyone can see this'}...
           </button>
           <span style={{ flex: 1 }} />
           <button

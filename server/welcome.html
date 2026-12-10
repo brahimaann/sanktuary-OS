@@ -404,6 +404,19 @@
       .full {
         grid-column: 1 / -1;
       }
+      /* Each field keeps its name above it, so it doesn't vanish once you type */
+      .f {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: var(--dim);
+        font-size: 0.85em;
+        text-transform: uppercase;
+      }
+      .f > * {
+        font-size: 1rem;
+        text-transform: none;
+      }
       button {
         justify-self: start;
         grid-column: 1 / -1;
@@ -604,11 +617,11 @@
       const join = () => `<fieldset id="join"><legend>Join Sanktuary</legend>
         <div>Artist, engineer, photographer, writer or supporter: tell us about you and we will reach out.</div>
         <form id="joinForm">
-          <input name="name" placeholder="Your name" required maxlength="100">
-          <input name="email" type="email" placeholder="Email" required maxlength="200">
-          <select name="role"><option>Artist</option><option>Engineer / producer</option><option>Photographer / video</option><option>Writer</option><option>Supporter</option><option>Other</option></select>
-          <input name="links" placeholder="Links to your work (optional)" maxlength="300">
-          <textarea name="message" rows="3" placeholder="A little about you" maxlength="2000"></textarea>
+          <label class="f">Name<input name="name" placeholder="Your name" required maxlength="100" autocomplete="name"></label>
+          <label class="f">Email<input name="email" type="email" placeholder="you@example.com" required maxlength="200" autocomplete="email"></label>
+          <label class="f">I am<select name="role"><option>Artist</option><option>Engineer / producer</option><option>Photographer / video</option><option>Writer</option><option>Supporter</option><option>Other</option></select></label>
+          <label class="f">Links to your work (optional)<input name="links" placeholder="Instagram, SoundCloud..." maxlength="300"></label>
+          <label class="f full">A little about you<textarea name="message" rows="3" maxlength="2000"></textarea></label>
           <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
           <span class="full muted" id="joinMsg"></span>
           <button>Send</button>

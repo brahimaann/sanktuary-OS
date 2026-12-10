@@ -555,6 +555,11 @@
       .song audio {
         width: 100%;
       }
+      .px {
+        width: 1em;
+        height: 1em;
+        vertical-align: -0.15em;
+      }
       .reacts {
         display: flex;
         border-top: 2px solid var(--ink);
@@ -1019,11 +1024,16 @@
 
       // The moodboard of the month: whatever the team dropped on its board this month, as a wall sorted into four
       // moods. Visitors filter by mood, play clips and songs, react, or hit Shuffle to watch it full screen.
+      // Each mood wears an 8x8 1-bit glyph (flame, shades, tear, sparkle) instead of an emoji
+      const pix = (rows) =>
+        `<svg class="px" viewBox="0 0 8 8" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="${rows
+          .map((r, y) => [...r].map((c, x) => (c === '#' ? `M${x} ${y}h1v1h-1z` : '')).join(''))
+          .join('')}"/></svg>`;
       const MOODS = [
-        ['hype', '🔥', 'Hype'],
-        ['cool', '😎', 'Cool'],
-        ['sad', '😢', 'Sad'],
-        ['beautiful', '✨', 'Beautiful'],
+        ['hype', pix(['...#....', '...##...', '..###...', '..####..', '.##.###.', '.#...##.', '.##..##.', '..####..']), 'Hype'],
+        ['cool', pix(['........', '........', '########', '###..###', '.##..##.', '........', '..####..', '........']), 'Cool'],
+        ['sad', pix(['.######.', '#......#', '#.#..#.#', '#.#....#', '#......#', '#..##..#', '#.#..#.#', '.######.']), 'Sad'],
+        ['beautiful', pix(['...#....', '...#....', '..###...', '#######.', '..###...', '...#....', '...#....', '........']), 'Beautiful'],
       ];
       let allMonths = null;
       let mood = null; // { month, drops, ... } on screen
@@ -1106,7 +1116,7 @@
         return `<div class="words" style="background:${esc(d.color || '#fff')}">${esc(d.text)}</div>`;
       }
       const reactBar = (d) =>
-        `<div class="reacts">${MOODS.map(([k, e]) => `<button class="${tapped(d.id, k) ? 'on' : ''}" data-r="${k}" data-id="${d.id}" title="${k}">${e} <span>${d.reactions[k] || ''}</span></button>`).join('')}</div>`;
+        `<div class="reacts">${MOODS.map(([k, e]) => `<button class="${tapped(d.id, k) ? 'on' : ''}" data-r="${k}" data-id="${d.id}" title="${k}" aria-label="${k}">${e} <span>${d.reactions[k] || ''}</span></button>`).join('')}</div>`;
       async function react(btn) {
         const { id, r } = btn.dataset;
         if (tapped(id, r)) return;

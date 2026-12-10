@@ -30,11 +30,7 @@ const PortfolioEditor: React.FC<{ who: string; value: Portfolio; onChange: (patc
   const setBlock = (id: string, patch: Partial<Block>) => onChange({ blocks: blocks.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
   const move = (id: string, to: number) => {
     const rest = blocks.filter((x) => x.id !== id);
-    rest.splice(
-      Math.max(0, Math.min(to, rest.length)),
-      0,
-      blocks.find((x) => x.id === id)!,
-    );
+    rest.splice(Math.max(0, Math.min(to, rest.length)), 0, blocks.find((x) => x.id === id)!);
     onChange({ blocks: rest });
   };
   const add = (type: Block['type']) => {
@@ -111,6 +107,8 @@ const PortfolioEditor: React.FC<{ who: string; value: Portfolio; onChange: (patc
       >
         {blocks.map((x, i) => (
           <div
+            role="button"
+            tabIndex={0}
             key={x.id}
             draggable
             onDragStart={(e) => (setDrag(x.id), e.dataTransfer.setData('text/plain', x.id))}

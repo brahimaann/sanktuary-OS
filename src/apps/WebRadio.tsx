@@ -212,6 +212,8 @@ export const WebRadio: React.FC = () => {
             const isCurrent = currentTrackIndex === i;
             return (
               <div
+                role="button"
+                tabIndex={0}
                 key={track.title}
                 onClick={() => {
                   setCurrentTrackIndex(i);

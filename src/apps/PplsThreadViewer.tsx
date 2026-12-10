@@ -94,6 +94,8 @@ const PplsThreadViewer: React.FC<PplsThreadViewerProps> = ({ threadId }) => {
             if (!evt) return null;
             return (
               <div
+                role="button"
+                tabIndex={0}
                 key={evt.id}
                 onClick={() => handleEventClick(evt.id)}
                 style={eventBadge}
@@ -167,7 +169,6 @@ const tabBtn: React.CSSProperties = {
   borderTopLeftRadius: 3,
   borderTopRightRadius: 3,
   cursor: 'pointer',
-  outline: 'none',
   fontFamily: FONT,
   display: 'flex',
   alignItems: 'center',

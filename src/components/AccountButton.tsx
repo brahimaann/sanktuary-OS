@@ -46,6 +46,7 @@ const AccountButton: React.FC = () => {
   const name = user.username || user.firstName || 'you';
   const item = (label: string, icon: IconName, onClick: () => void) => (
     <div
+      tabIndex={0}
       role="menuitem"
       style={menuItem}
       onClick={() => {

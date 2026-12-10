@@ -285,7 +285,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoSrc, videoTitle = 'Untit
 
           {/* Volume */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ fontSize: 12, cursor: 'pointer', userSelect: 'none' }} onClick={toggleMute}>
+            <span role="button" tabIndex={0} style={{ fontSize: 12, cursor: 'pointer', userSelect: 'none' }} onClick={toggleMute}>
               {muted || volume === 0 ? '🔇' : volume < 40 ? '🔈' : '🔊'}
             </span>
             <div style={volumeTrack} onClick={changeVolume}>

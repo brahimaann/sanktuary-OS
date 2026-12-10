@@ -1679,7 +1679,7 @@ marketing and distribution). Costs are recovered once, from the recording's inco
     done
       ? `<b>Signed.</b> ${e(done.name || signer.name)} signed this on ${e(new Date(done.at).toLocaleString('en-US', { timeZoneName: 'short' }))}. You can print or save this page for your records.`
       : `<b>${e(signer.name)}</b>, type your full legal name to sign. Signing records your name, the time and the shares above.
-<input name="name" required maxlength="80" autocomplete="name" placeholder="Full name"><button>I agree and sign</button>`
+<input aria-label="Full legal name" name="name" required maxlength="80" autocomplete="name" placeholder="Full name"><button>I agree and sign</button>`
   }</form>`;
 }
 const SIGN_CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'";
@@ -4981,10 +4981,10 @@ const personView = (x, full) => ({
 
 // The mood lanes of a monthly moodboard: a drop belongs to the lane whose title is nearest it across the board
 const MOODS = [
-  ['hype', '🔥 HYPE'],
-  ['cool', '😎 COOL'],
-  ['sad', '😢 SAD'],
-  ['beautiful', '✨ BEAUTIFUL'],
+  ['hype', 'HYPE'],
+  ['cool', 'COOL'],
+  ['sad', 'SAD'],
+  ['beautiful', 'BEAUTIFUL'],
 ];
 const MOOD_LANE = 1200; // px between lane titles on a new month's board
 const moodTaps = new Map(); // ip -> { n, since }
@@ -4993,7 +4993,7 @@ const moodLanes = (items) =>
   items
     .filter((i) => i.type === 'text')
     .flatMap((i) => {
-      const k = MOODS.find(([, title]) => (i.text || '').toUpperCase().includes(title.split(' ')[1]));
+      const k = MOODS.find(([, title]) => (i.text || '').toUpperCase().includes(title)); // older boards' lane notes start with an emoji
       return k && (i.text || '').length < 40 ? [{ mood: k[0], title: k[1], id: i.id, x: i.x + i.w / 2, y: i.y }] : [];
     });
 function moodDrops(b, m) {
@@ -6505,27 +6505,27 @@ window.__rapidraw_open_dialog = function() {
       root.id = 'sk-rr-dialog-root';
       root.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:9999999;display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;font-size:12px;color:#000;';
       root.innerHTML = \`
-        <div style="width:min(440px,94vw);background:#c0c0c0;border:2px outset #fff;box-shadow:2px 2px 8px rgba(0,0,0,0.5);display:flex;flex-direction:column;">
-          <div style="background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:bold;padding:4px 6px;display:flex;justify-content:space-between;align-items:center;font-size:11px;">
+        <div style="width:min(440px,94vw);background:#fff;border:2px solid #000;box-shadow:3px 3px 0 #000;display:flex;flex-direction:column;">
+          <div style="background:#000;color:#fff;font-weight:bold;padding:4px 6px;display:flex;justify-content:space-between;align-items:center;font-size:11px;">
             <span>Open Folder - SANKTUARY</span>
-            <button id="sk-rr-close" style="background:#c0c0c0;border:1px outset #fff;font-weight:bold;font-size:10px;line-height:1;padding:1px 4px;cursor:pointer;">✕</button>
+            <button id="sk-rr-close" aria-label="Close" style="background:#fff;border:1px solid #fff;font-weight:bold;font-size:10px;line-height:1;padding:1px 4px;cursor:pointer;">✕</button>
           </div>
           <div style="padding:10px;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;align-items:center;gap:8px;">
               <label style="min-width:55px;font-weight:500;">Look in:</label>
-              <select id="sk-rr-space-select" style="flex:1;background:#fff;border:2px inset #dfdfdf;padding:3px 4px;font-size:12px;outline:none;">
+              <select id="sk-rr-space-select" style="flex:1;background:#fff;border:2px solid #000;padding:3px 4px;font-size:12px;">
               </select>
             </div>
-            <div id="sk-rr-dir-list" style="background:#fff;border:2px inset #808080;height:180px;overflow-y:auto;padding:4px;display:flex;flex-direction:column;gap:2px;">
+            <div id="sk-rr-dir-list" style="background:#fff;border:2px solid #000;height:180px;overflow-y:auto;padding:4px;display:flex;flex-direction:column;gap:2px;">
               <div style="color:#666;padding:4px;">Loading spaces...</div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               <label style="min-width:55px;font-weight:500;">Folder:</label>
-              <input id="sk-rr-path-input" style="flex:1;background:#fff;border:2px inset #dfdfdf;padding:3px 4px;font-size:12px;outline:none;" value="sk://drive" />
+              <input id="sk-rr-path-input" style="flex:1;background:#fff;border:2px solid #000;padding:3px 4px;font-size:12px;" value="sk://drive" />
             </div>
             <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
-              <button id="sk-rr-btn-open" style="background:#c0c0c0;border:2px outset #fff;font-weight:bold;padding:4px 18px;min-width:75px;cursor:pointer;">Open</button>
-              <button id="sk-rr-btn-cancel" style="background:#c0c0c0;border:2px outset #fff;padding:4px 18px;min-width:75px;cursor:pointer;">Cancel</button>
+              <button id="sk-rr-btn-open" style="background:#fff;border:2px solid #000;font-weight:bold;padding:4px 18px;min-width:75px;cursor:pointer;">Open</button>
+              <button id="sk-rr-btn-cancel" style="background:#fff;border:2px solid #000;padding:4px 18px;min-width:75px;cursor:pointer;">Cancel</button>
             </div>
           </div>
         </div>
@@ -7211,7 +7211,7 @@ async function liteBoard(req, res, url, page, who, id) {
   return page(
     b.meta.name,
     `<div class="board"><p class="sans"><a href="/lite/boards">&larr; Moodboards</a></p><h1>${h(b.meta.name)}</h1>
-<div class="add"><form method="post"><input type="hidden" name="kind" value="text">${where}<input type="text" name="text" placeholder="Write a note or paste a link"> <button>Add</button></form>
+<div class="add"><form method="post"><input type="hidden" name="kind" value="text">${where}<input type="text" aria-label="Note or link" name="text" placeholder="Write a note or paste a link"> <button>Add</button></form>
 <form method="post" id="photo" style="margin-top:8px"><input type="hidden" name="kind" value="image"><input type="hidden" name="src"><input type="hidden" name="name">${where}<label class="btn" for="bf">Add a photo</label><input type="file" id="bf" accept="image/*" onchange="liteBoardPhoto('${h(id)}')"> <span id="bmsg" class="dim"></span></form></div>${LITE_BOARD_UPLOAD}
 ${shown}</div>`,
   );
@@ -8544,7 +8544,7 @@ async function rawPreview(file, size) {
     if ((le && b[1] === 0x49) || (b[0] === 0x4d && b[1] === 0x4d)) {
       const seen = new Set();
       const walk = (ifd, depth) => {
-        for (; ifd > 0 && ifd + 2 <= b.length && !seen.has(ifd) && depth < 8;) {
+        for (; ifd > 0 && ifd + 2 <= b.length && !seen.has(ifd) && depth < 8; ) {
           seen.add(ifd);
           const n = u16(ifd);
           if (ifd + 2 + n * 12 + 4 > b.length) return;
@@ -10158,7 +10158,7 @@ function alignLyrics(lyrics, heard, duration) {
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] && a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
   const times = new Array(a.length).fill(null);
-  for (let i = 0, j = 0; i < a.length && j < b.length;)
+  for (let i = 0, j = 0; i < a.length && j < b.length; )
     if (a[i] && a[i] === b[j] && L[i][j] === L[i + 1][j + 1] + 1) times[i++] = heard[j++].t;
     else if (L[i + 1][j] >= L[i][j + 1]) i++;
     else j++;

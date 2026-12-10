@@ -31,42 +31,19 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>,
 );
 
-// ──────────────────────────────────────────────
-// Browser Zoom Prevention (Desktop & Mobile)
-// ──────────────────────────────────────────────
+// Zoom stays on (pinch, Ctrl +/-, Ctrl + wheel) so people can read small pixel text.
+// The world map and the drawing canvas keep their own pinch/wheel zoom: there the page doesn't zoom too.
+const ownZoom = (t: EventTarget | null) => t instanceof Element && t.closest('.ppls-map-container, .sk-canvas');
+window.addEventListener('wheel', (e) => (e.ctrlKey || e.metaKey) && ownZoom(e.target) && e.preventDefault(), { passive: false });
+document.addEventListener('touchstart', (e) => e.touches.length > 1 && ownZoom(e.target) && e.preventDefault(), { passive: false });
 
-// Disable browser keyboard zoom hotkeys (Ctrl + '=', Ctrl + '-', Ctrl + '0')
-window.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '-' || e.key === '+' || e.key === '0' || e.key === '_')) {
-    e.preventDefault();
-  }
+// Clickable rows, menu items and icons that aren't real <button>s: Enter or Space works like a click
+// (and Enter opens anything that normally opens on double-click, marked data-dblopen).
+const KEY_CLICK = '[role="button"]:not(button), [role="menuitem"]:not(button), tr[tabindex], th[tabindex]';
+document.addEventListener('keydown', (e) => {
+  const el = e.target as HTMLElement;
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat || !el.matches?.(KEY_CLICK)) return;
+  e.preventDefault();
+  el.click();
+  if (e.key === 'Enter' && el.hasAttribute('data-dblopen')) el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
 });
-
-// Disable browser wheel zoom (Ctrl + mouse wheel scroll and touchpad pinch-zoom),
-// except when targeting the Ppls Story world map container
-window.addEventListener(
-  'wheel',
-  (e) => {
-    if (e.ctrlKey || e.metaKey) {
-      const isInsideMap = e.target instanceof Element && e.target.closest('.ppls-map-container, .sk-canvas');
-      if (!isInsideMap) {
-        e.preventDefault();
-      }
-    }
-  },
-  { passive: false },
-);
-
-// Disable mobile touch-pinch gesture zoom, except over the world map
-document.addEventListener(
-  'touchstart',
-  (e) => {
-    if (e.touches.length > 1) {
-      const isInsideMap = e.target instanceof Element && e.target.closest('.ppls-map-container, .sk-canvas');
-      if (!isInsideMap) {
-        e.preventDefault();
-      }
-    }
-  },
-  { passive: false },
-);

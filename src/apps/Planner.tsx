@@ -168,7 +168,7 @@ const Plan: React.FC<{ boardId: string }> = ({ boardId }) => {
 
   return (
     <div
-      style={{ ...shell, position: 'relative', outline: 'none' }}
+      style={{ ...shell, position: 'relative' }}
       tabIndex={0}
       onKeyDown={(e) => {
         if ((e.target as HTMLElement).matches('input, textarea, select') || !(e.ctrlKey || e.metaKey)) return;
@@ -265,6 +265,8 @@ const Plan: React.FC<{ boardId: string }> = ({ boardId }) => {
                   const f = footageOf(c);
                   return (
                     <div
+                      role="button"
+                      tabIndex={0}
                       key={c.id}
                       draggable
                       onDragStart={(e) => e.dataTransfer.setData(CARD_MIME, c.id)}

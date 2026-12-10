@@ -145,6 +145,7 @@ const BuddyList: React.FC = () => {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700 }}>{displayName(mine, me)}</div>
           <input
+            aria-label="Status message"
             value={statusMsg ?? mine?.status ?? ''}
             placeholder="Set a status / away message..."
             onChange={(e) => setStatusMsg(e.target.value)}
@@ -310,6 +311,9 @@ const ActivityFeed: React.FC<{ byName: Record<string, Profile> }> = ({ byName })
     <>
       {items.map((a) => (
         <div
+          role="button"
+          tabIndex={0}
+          data-dblopen
           key={a.id}
           onDoubleClick={() => open(a)}
           onClick={() => isTouch && open(a)}

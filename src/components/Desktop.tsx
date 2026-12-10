@@ -793,7 +793,7 @@ export const Desktop: React.FC = () => {
         backgroundSize: wallpaper ? 'cover' : '6px 6px', // cover fills the whole screen at every size (phones used to get bars)
         backgroundRepeat: wallpaper ? 'no-repeat' : 'repeat',
         backgroundPosition: 'center',
-        touchAction: 'none', // Prevents default gestures like pinch-to-zoom on desktop
+        touchAction: 'pinch-zoom', // no panning or double-tap zoom on the desktop, but pinch still zooms
       }}
       data-view-mode="DESKTOP"
     >
@@ -896,6 +896,8 @@ export const Desktop: React.FC = () => {
           }}
         >
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => {
               saveCells({}); // back to the default order
               setContextMenu(null);
@@ -905,7 +907,12 @@ export const Desktop: React.FC = () => {
             Arrange Icons
           </div>
           <div className="px-3 py-1 cursor-default text-gray-500 opacity-60">Line Up Icons</div>
-          <div onClick={() => window.location.reload()} className="hover:bg-black hover:text-white px-3 py-1 cursor-default">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => window.location.reload()}
+            className="hover:bg-black hover:text-white px-3 py-1 cursor-default"
+          >
             Refresh
           </div>
           <div className="h-[1px] bg-gray-400 my-1"></div>
@@ -927,6 +934,8 @@ export const Desktop: React.FC = () => {
             {activeSubMenu === 'new' && (
               <div className="absolute bg-white text-black border-2 border-outset p-[2px] left-[144px] -top-1 w-[130px] flex flex-col z-[100000]">
                 <div
+                  role="button"
+                  tabIndex={0}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleCreateNewFolder();
@@ -937,6 +946,8 @@ export const Desktop: React.FC = () => {
                   <span>Folder</span>
                 </div>
                 <div
+                  role="button"
+                  tabIndex={0}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleCreateNewTextFile();
@@ -952,6 +963,8 @@ export const Desktop: React.FC = () => {
 
           <div className="h-[1px] bg-gray-400 my-1"></div>
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => {
               openWindow({
                 id: 'display-properties',
@@ -980,6 +993,8 @@ export const Desktop: React.FC = () => {
           }}
         >
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => {
               handleIconDoubleClick(iconContextMenu.icon);
               setIconContextMenu(null);
@@ -992,6 +1007,8 @@ export const Desktop: React.FC = () => {
             <>
               <div className="h-[1px] bg-gray-400 my-1"></div>
               <div
+                role="button"
+                tabIndex={0}
                 onClick={() => handleDeleteIcon(iconContextMenu.icon)}
                 className="hover:bg-black hover:text-white px-3 py-1 cursor-default"
               >

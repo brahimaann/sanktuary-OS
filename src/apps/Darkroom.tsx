@@ -42,7 +42,16 @@ interface Props {
 
 // ── Collage Presets & Types ──
 export type CollageGridPreset =
-  'single' | 'split-v' | 'split-h' | '3-col' | '3-row' | '2x2' | 'banner-top' | 'banner-bottom' | 'hero-left' | 'hero-right';
+  | 'single'
+  | 'split-v'
+  | 'split-h'
+  | '3-col'
+  | '3-row'
+  | '2x2'
+  | 'banner-top'
+  | 'banner-bottom'
+  | 'hero-left'
+  | 'hero-right';
 
 export type AspectRatioPreset = 'photo' | '1:1' | '4:3' | '16:9' | '3:4' | '9:16';
 type Fit = 'crop' | 'fit' | 'stretch' | 'none'; // none: no photos, just the background and text
@@ -1406,6 +1415,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
                       style={{ width: 24, height: 20, padding: 0, border: '1px solid #808080', cursor: 'pointer' }}
                     />
                     <input
+                      aria-label="Background colour"
                       type="text"
                       value={collageBgColor}
                       onChange={(e) => {
@@ -2097,6 +2107,7 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   {Array.from({ length: slideCount }, (_, i) => (
                     <input
+                      aria-label={`Slide ${i + 1} text`}
                       key={i}
                       placeholder={`Slide ${i + 1} text`}
                       maxLength={120}

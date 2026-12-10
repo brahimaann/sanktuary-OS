@@ -572,6 +572,7 @@ function ListAndEdit<T extends { id: string }>(props: {
           <tbody>
             {props.rows.map((r) => (
               <tr
+                tabIndex={0}
                 key={r.id}
                 onClick={() => setOpenId(r.id === openId ? null : r.id)}
                 style={r.id === openId ? { background: '#000', color: '#fff' } : undefined}
@@ -1238,7 +1239,7 @@ const Documents: React.FC<{ b: B; clients: Client[]; clientName: (id: string | n
           title="Vault documents only open over Tailscale, never over the public internet"
         >
           <input type="checkbox" checked={vault} onChange={(e) => setVault(e.target.checked)} />
-          🔒 Vault (Tailscale only)
+          <IconLabel icon="lock">Vault (Tailscale only)</IconLabel>
         </label>
         <input ref={input} type="file" multiple hidden onChange={(e) => (upload([...(e.target.files || [])]), (e.target.value = ''))} />
       </div>

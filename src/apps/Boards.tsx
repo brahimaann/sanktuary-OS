@@ -230,6 +230,9 @@ const Boards: React.FC<{ kind?: 'canvas' | 'kanban' }> = ({ kind = 'canvas' }) =
         )}
         {boards?.map((b) => (
           <div
+            role="button"
+            tabIndex={0}
+            data-dblopen
             key={b.id}
             onClick={() => (isTouch ? open(b) : setSelected(b.id))}
             onDoubleClick={() => open(b)}

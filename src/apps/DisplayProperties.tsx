@@ -80,6 +80,8 @@ export const DisplayProperties: React.FC = () => {
               const isSelected = selectedWallpaper === wp.file && (wp.file !== '' || selectedBgColor === wp.color);
               return (
                 <div
+                  role="button"
+                  tabIndex={0}
                   key={wp.name}
                   onClick={() => {
                     setSelectedWallpaper(wp.file);
