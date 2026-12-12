@@ -267,42 +267,6 @@
         padding: 0 6px;
         text-transform: lowercase;
       }
-      .pdoors {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 4px;
-      }
-      .pdoors a {
-        position: relative;
-        aspect-ratio: 4 / 5;
-        color: var(--paper);
-        text-decoration: none;
-        background: var(--ink);
-        overflow: hidden;
-      }
-      .pdoors img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-        opacity: 0.85;
-        transition: transform 0.6s;
-      }
-      .pdoors a:hover img {
-        transform: scale(1.03);
-      }
-      .pdoors .over {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        padding: 16px;
-        background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
-      }
-      .pdoors .over b {
-        font-size: 32px;
-        display: block;
-      }
       .cities {
         display: flex;
         flex-direction: column;
@@ -321,6 +285,9 @@
         font-size: 64px;
         line-height: 1;
         text-decoration: none;
+      }
+      .mast > span:only-child {
+        font-size: 32px;
       }
       .cb {
         display: grid;
@@ -426,6 +393,92 @@
       .more {
         text-transform: lowercase;
         align-self: start;
+      }
+      /* Prints: a Pinterest-style column grid, each print in its true shape */
+      .mason {
+        columns: 4 200px;
+        column-gap: 12px;
+      }
+      .mason a {
+        display: block;
+        break-inside: avoid;
+        margin-bottom: 16px;
+        text-decoration: none;
+        text-transform: lowercase;
+      }
+      .mason .ph {
+        position: relative;
+        background: var(--ink);
+      }
+      .mason img {
+        width: 100%;
+        display: block;
+      }
+      .mason b {
+        display: block;
+        padding-top: 4px;
+      }
+      .mason a:hover b {
+        text-decoration: underline;
+      }
+      .chips {
+        display: flex;
+        gap: 16px;
+        text-transform: lowercase;
+      }
+      .chips a.on {
+        background: var(--ink);
+        color: var(--paper);
+        text-decoration: none;
+        padding: 0 4px;
+      }
+      .lede {
+        max-width: 60ch;
+        text-transform: lowercase;
+      }
+      /* MRND: one big photo beside the intro, then the roster */
+      .mrnd {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        gap: 24px;
+        align-items: end;
+      }
+      .mrnd .ph {
+        aspect-ratio: 4 / 5;
+        overflow: hidden;
+        background: var(--ink);
+      }
+      .mrnd .ph img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .roster {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .roster a,
+      .roster > div {
+        text-decoration: none;
+        text-transform: lowercase;
+        min-width: 0;
+      }
+      .roster .ph {
+        aspect-ratio: 3 / 4;
+        overflow: hidden;
+        background: var(--dots), var(--paper);
+      }
+      .roster .ph img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .roster b {
+        display: block;
+        padding-top: 4px;
       }
       /* ── The other tabs ── */
       .grid {
@@ -628,17 +681,19 @@
         .now {
           grid-template-columns: 1fr 1fr;
         }
-        .pdoors {
-          grid-template-columns: 1fr;
-        }
-        .pdoors a {
-          aspect-ratio: 16 / 9;
-        }
         .mast a:not(.more) {
           font-size: 32px;
         }
-        .drops {
+        .drops,
+        .roster {
           grid-template-columns: 1fr 1fr;
+        }
+        .mrnd {
+          grid-template-columns: 1fr;
+        }
+        .mason {
+          columns: 2;
+          column-gap: 8px;
         }
         .cb {
           grid-template-columns: 1fr 1fr;
@@ -667,19 +722,20 @@
     <header class="top">
       <a class="logo" href="/welcome" data-tab=""><img src="/icons/sanktuary-wordmark.svg" alt="Sanktuary" /></a>
       <nav>
-        <a href="/welcome/mrnd" data-tab="mrnd">MRND</a>
-        <a href="/welcome/mhotc" data-tab="mhotc">MHOTC</a>
-        <a href="/welcome/events" data-tab="events">Events</a>
-        <a href="/cities">CITIES</a>
+        <a href="/prints" data-tab="prints">Prints</a>
         <a href="/shop">Shop</a>
+        <a href="/cities">CITIES</a>
+        <a href="/welcome/mrnd" data-tab="mrnd">MRND</a>
+        <a href="/welcome/events" data-tab="events">Events</a>
       </nav>
       <a class="join" href="/welcome#join" data-tab="" data-join>Join</a>
     </header>
     <main id="app">Loading...</main>
     <footer>
       <div>
-        <a href="/welcome/mrnd" data-tab="mrnd">MRND</a><a href="/welcome/mhotc" data-tab="mhotc">MHOTC</a
-        ><a href="/welcome/events" data-tab="events">Events</a><a href="/cities">CITIES</a><a href="/shop">Shop</a>
+        <a href="/prints" data-tab="prints">Prints</a><a href="/shop">Shop</a><a href="/cities">CITIES</a
+        ><a href="/welcome/mrnd" data-tab="mrnd">MRND</a><a href="/welcome/mhotc" data-tab="mhotc">MHOTC</a
+        ><a href="/welcome/events" data-tab="events">Events</a>
       </div>
       <div>
         <a href="/welcome#join" data-tab="" data-join>Join Sanktuary</a><a href="/cities/videos">Vlogs</a
@@ -823,11 +879,13 @@
           <a class="more" href="/cities">read all of CITIES &gt;</a></section>`;
       }
       // ── Shop drops lead the front page: what's coming first, then what's on sale (sold-out pieces stay in the shop's Vault) ──
-      function drops() {
-        const list = d.products
+      const dropList = () =>
+        d.products
           .filter((p) => p.image && !p.vault)
           .sort((a, b) => (b.dropAt || '').localeCompare(a.dropAt || ''))
           .slice(0, 4);
+      function drops() {
+        const list = dropList();
         if (!list.length) return '';
         const tag = (p) =>
           p.dropAt && new Date(p.dropAt) > new Date() ? `soon · ${shortDay(p.dropAt)}` : p.left ? `last ${p.left}` : 'new';
@@ -839,18 +897,51 @@
             )
             .join('')}</div></section>`;
       }
-      // The doors as photos: MRND (someone we host), CITIES (the magazine cover), Shop (the newest piece)
-      function doors() {
+      // ── Prints and books: the pieces sold by size, newest first ──
+      const PRINTS = ['prints', 'books'];
+      const printList = () => d.products.filter((p) => p.image && !p.vault && PRINTS.includes(p.category));
+      const priceLine = (p) =>
+        [
+          `${p.sizes?.length > 1 ? 'from ' : ''}${usd(p.price)}`,
+          p.category === 'books' ? 'book' : '',
+          p.edition ? `edition of ${p.edition}` : '',
+          p.left ? `${p.left} left` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+      const printCard = (p) =>
+        `<a href="/shop/${esc(p.slug)}"><div class="ph"><img src="${esc(p.image)}" alt="" loading="lazy">${p.left ? `<span class="tag">last ${p.left}</span>` : ''}</div><b>${esc(p.title)}</b><span class="muted">${esc(priceLine(p))}</span></a>`;
+      const head = (name, u, more, tab) =>
+        `<div class="mast"><a href="${u}"${tab != null ? ` data-tab="${tab}"` : ''}>${name}</a>${more ? `<a class="more" href="${u}"${tab != null ? ` data-tab="${tab}"` : ''}>${more} &gt;</a>` : ''}</div>`;
+      function printsTeaser() {
+        // Pieces already in the drop row above aren't shown twice
+        const shown = new Set(dropList().map((p) => p.id));
+        const list = printList()
+          .filter((p) => !shown.has(p.id))
+          .slice(0, 4);
+        return list.length
+          ? `<section class="cities">${head('PRINTS', '/prints', 'all prints', 'prints')}<div class="mason gal">${list.map(printCard).join('')}</div></section>`
+          : '';
+      }
+      // MRND: someone we host, big, beside what MRND is
+      const MRND_LINE =
+        'talent hosting and music work out of the twin cities. artists, producers and engineers, recording and releasing together.';
+      const mrndBlock = (big) => {
         const host = d.people.find((p) => p.avatar);
-        const door = (u, tab, name, line, img) =>
-          `<a href="${u}"${tab ? ` data-tab="${tab}"` : ''}>${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ''}<div class="over"><span class="kick">${line}</span><b>${name}</b></div></a>`;
-        return `<nav class="pdoors gal">${door('/welcome/mrnd', 'mrnd', 'MRND', 'music + talent', host && `/api/public/avatar/${host.username}`)}${door(
-          '/cities',
-          '',
-          'CITIES',
-          'the journal',
-          '/magazine/pages/cover.webp',
-        )}${door('/shop', '', 'SHOP', 'apparel', d.products.find((p) => p.image)?.image)}</nav>`;
+        return `<div class="mrnd">${host ? `<div class="ph gal"><a href="/welcome/mrnd" data-tab="mrnd"><img src="/api/public/avatar/${esc(host.username)}" alt=""></a></div>` : '<div></div>'}<div><p class="lede">${MRND_LINE}</p>${big ? '' : '<a class="more" href="/welcome/mrnd" data-tab="mrnd">meet the roster &gt;</a>'}</div></div>`;
+      };
+      const mrndTeaser = () => `<section class="cities">${head('MRND', '/welcome/mrnd', '', 'mrnd')}${mrndBlock(false)}</section>`;
+      // Shop: what isn't a print or a book (apparel and the rest), plus the way into the whole shop
+      function shopTeaser() {
+        const list = d.products.filter((p) => p.image && !p.vault && !PRINTS.includes(p.category)).slice(0, 4);
+        return list.length
+          ? `<section class="cities">${head('SHOP', '/shop', 'the shop')}<div class="drops gal">${list
+              .map(
+                (p) =>
+                  `<a href="/shop/${esc(p.slug)}"><div class="ph"><img src="${esc(p.image)}" alt="" loading="lazy"></div><b>${esc(p.title)}</b><span class="muted">${usd(p.price)}</span></a>`,
+              )
+              .join('')}</div></section>`
+          : '';
       }
 
       // Colour fades in as a piece's middle nears the middle of the screen (--c, 0 to 1), fully on only right at it
@@ -887,18 +978,43 @@
             <div class="where">MUSIC / ART / FASHION / FILM / TWIN CITIES</div>
           </section>
           ${drops()}
+          ${printsTeaser()}
           ${cities()}
-          ${doors()}
+          ${mrndTeaser()}
+          ${shopTeaser()}
           ${now()}
           ${join()}`,
+        prints: () => {
+          const f = new URLSearchParams(location.search).get('f');
+          const list = printList().filter((p) => !PRINTS.includes(f) || p.category === f);
+          return `<section class="cities">${head('PRINTS', '/prints', '', 'prints')}
+            <p class="lede">signed, numbered editions. each print shows in its true shape, priced by size. tap one for full colour and sizes.</p>
+            <nav class="chips">${['all', ...PRINTS]
+              .map(
+                (x) =>
+                  `<a href="/prints${x === 'all' ? '' : `?f=${x}`}" data-tab="prints" class="${(PRINTS.includes(f) ? f : 'all') === x ? 'on' : ''}">${x}</a>`,
+              )
+              .join('')}</nav>
+            ${list.length ? `<div class="mason gal">${list.map(printCard).join('')}</div>` : '<p class="muted">the first editions are on their way. <a href="/welcome#join" data-tab="" data-join>join</a> to hear first.</p>'}</section>`;
+        },
         mrnd: () => `
-          <fieldset><legend>MRND: music</legend><div>The talent we host and the music we make together.</div></fieldset>
+          <section class="cities">${head('MRND', '/welcome/mrnd', '', 'mrnd')}${mrndBlock(true)}</section>
+          ${
+            d.people.length
+              ? `<section class="cities"><div class="mast"><span>ROSTER</span></div><div class="roster gal">${d.people
+                  .map(
+                    (p) =>
+                      `<a href="#p-${esc(p.username)}"><div class="ph">${p.avatar ? `<img src="/api/public/avatar/${esc(p.username)}" alt="" loading="lazy">` : ''}</div><b>${esc(p.displayName)}</b><span class="muted">${esc(p.role || '')}</span></a>`,
+                  )
+                  .join('')}</div></section>`
+              : ''
+          }
           ${
             d.people.length
               ? `<fieldset><legend>Talent</legend><div class="grid">${d.people
                   .map(
                     (p) =>
-                      `<div class="card" id="p-${esc(p.username)}">${p.avatar ? `<img src="/api/public/avatar/${esc(p.username)}" alt="" loading="lazy">` : ''}<b>${esc(p.displayName)}</b>${p.role ? `<span class="muted">${esc(p.role)}</span>` : ''}${p.bio ? `<span>${esc(p.bio.slice(0, 220))}</span>` : ''}<span class="links">${Object.entries(
+                      `<div class="card" id="p-${esc(p.username)}"><b>${esc(p.displayName)}</b>${p.role ? `<span class="muted">${esc(p.role)}</span>` : ''}${p.bio ? `<span>${esc(p.bio.slice(0, 220))}</span>` : ''}<span class="links">${Object.entries(
                         p.links,
                       )
                         .map(([k, u]) => `<a ${href(u)}>${esc(k)}</a>`)
@@ -949,8 +1065,14 @@
         events: calendar,
       };
       document.getElementById('year').textContent = `© ${new Date().getFullYear()}`;
-      const TITLES = { '': 'Welcome to Sanktuary', mrnd: 'MRND · Sanktuary', mhotc: 'MHOTC · Sanktuary', events: 'Events · Sanktuary' };
-      const tabOf = () => (location.pathname.split('/')[2] || '').toLowerCase();
+      const TITLES = {
+        '': 'Welcome to Sanktuary',
+        prints: 'Prints · Sanktuary',
+        mrnd: 'MRND · Sanktuary',
+        mhotc: 'MHOTC · Sanktuary',
+        events: 'Events · Sanktuary',
+      };
+      const tabOf = () => (/^\/prints/i.test(location.pathname) ? 'prints' : location.pathname.split('/')[2] || '').toLowerCase();
       function show() {
         const tab = pages[tabOf()] ? tabOf() : '';
         document.title = TITLES[tab];
