@@ -1007,7 +1007,13 @@ const PplsStory: React.FC = () => {
         <span style={menuItem}>Navigate</span>
         <span style={menuItem}>Help</span>
         <div style={{ flex: 1 }} />
-        <span style={{ ...menuItem, color: '#666', cursor: 'pointer' }} onClick={launchExplorer} title="Open C:\Ppls_Story in Explorer">
+        <span
+          role="button"
+          tabIndex={0}
+          style={{ ...menuItem, color: '#666', cursor: 'pointer' }}
+          onClick={launchExplorer}
+          title="Open C:\Ppls_Story in Explorer"
+        >
           📂 Browse Files
         </span>
       </div>
@@ -1124,6 +1130,8 @@ const PplsStory: React.FC = () => {
                   const isSelected = evt.id === selectedEvent?.id;
                   return (
                     <div
+                      role="button"
+                      tabIndex={0}
                       key={evt.id}
                       onClick={() => setSelectedEventId(evt.id)}
                       style={{
@@ -1153,6 +1161,8 @@ const PplsStory: React.FC = () => {
                 return (
                   <div key={thread.id} style={{ borderBottom: '1.5px solid #808080' }}>
                     <div
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         setActiveThreadId(isThreadSelected ? null : thread.id);
                         if (!isThreadSelected && thread.connectedEventIds.length > 0) {
@@ -1176,6 +1186,8 @@ const PplsStory: React.FC = () => {
                           const isEventSelected = selectedEvent?.id === evt.id;
                           return (
                             <div
+                              role="button"
+                              tabIndex={0}
                               key={evt.id}
                               onClick={() => setSelectedEventId(evt.id)}
                               style={{
@@ -1311,6 +1323,8 @@ const PplsStory: React.FC = () => {
         </div>
         {/* Blinking system tray Pulse notifier */}
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => setShowPulsePanel(!showPulsePanel)}
           style={{
             ...statusSeg,
@@ -1343,7 +1357,7 @@ const PplsStory: React.FC = () => {
               Click an alert to open in Notepad & focus historical context.
             </div>
             {CIVIC_ALERTS.map((alert) => (
-              <div key={alert.id} onClick={() => handleAlertClick(alert)} style={pulseAlertItem}>
+              <div role="button" tabIndex={0} key={alert.id} onClick={() => handleAlertClick(alert)} style={pulseAlertItem}>
                 <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 4 }}>
                   <span style={alertBadgeStyle(alert.type)}>{alert.type.toUpperCase()}</span>
                   <strong style={{ fontSize: 10 }}>{alert.title}</strong>
@@ -1427,7 +1441,6 @@ const retroBtn: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  outline: 'none',
   fontFamily: FONT,
 };
 
@@ -1447,7 +1460,6 @@ const regionTab: React.CSSProperties = {
   cursor: 'pointer',
   textAlign: 'center',
   fontFamily: FONT,
-  outline: 'none',
 };
 
 const sliderRow: React.CSSProperties = {
@@ -1515,7 +1527,6 @@ const sidebarTab: React.CSSProperties = {
   cursor: 'pointer',
   textAlign: 'center',
   fontFamily: FONT,
-  outline: 'none',
 };
 
 const indexList: React.CSSProperties = {
@@ -1797,7 +1808,6 @@ const pulseCloseBtn: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   cursor: 'pointer',
-  outline: 'none',
   color: '#000',
   paddingBottom: 2,
 };

@@ -57,6 +57,9 @@ const Network: React.FC<{ extras?: PlaceTile[] }> = ({ extras = [] }) => {
       >
         {extras.map((t) => (
           <div
+            role="button"
+            tabIndex={0}
+            data-dblopen
             key={t.name}
             onClick={() => isTouch && t.open()}
             onDoubleClick={t.open}
@@ -75,6 +78,9 @@ const Network: React.FC<{ extras?: PlaceTile[] }> = ({ extras = [] }) => {
           const [used, total] = s.quota ? [s.used || 0, s.quota] : s.total ? [s.total - (s.free || 0), s.total] : [0, 0];
           return (
             <div
+              role="button"
+              tabIndex={0}
+              data-dblopen
               key={s.id}
               onClick={() => isTouch && s.online && open(s)}
               onDoubleClick={() => s.online && open(s)}

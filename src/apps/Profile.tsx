@@ -170,7 +170,7 @@ const ProfileCard: React.FC<{ username?: string }> = ({ username }) => {
     <div style={shell}>
       <div style={{ flex: 1, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <span onClick={() => picInput.current?.click()} style={{ cursor: 'pointer' }} title="Change picture">
+          <span role="button" tabIndex={0} onClick={() => picInput.current?.click()} style={{ cursor: 'pointer' }} title="Change picture">
             <Avatar username={who} avatar={p?.avatar} size={64} />
           </span>
           <div style={{ flex: 1 }}>

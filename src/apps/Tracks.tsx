@@ -595,7 +595,7 @@ const TracksApp: React.FC = () => {
         )}
         {isPlaylist && !listenOnly && (
           <button style={button} onClick={() => setSharing(true)} title="Who can see this playlist, and who can edit it">
-            {release.members ? `🔒 ${release.members.length + 1} people` : 'Everyone'}
+            {release.members ? <IconLabel icon="lock">{release.members.length + 1} people</IconLabel> : 'Everyone'}
             {listenersOf(
               release,
               profiles.map((p) => p.username),
@@ -1018,7 +1018,7 @@ const TracksApp: React.FC = () => {
             <div style={{ ...listBox, maxHeight: 110 }}>
               {queue.slice(queue.indexOf(now.id) + 1).map((id) => (
                 <div key={id} style={{ display: 'flex', gap: 4, padding: '1px 6px', alignItems: 'center' }}>
-                  <span style={{ flex: 1, cursor: 'pointer' }} onClick={() => play(id)} title="Play now">
+                  <span role="button" tabIndex={0} style={{ flex: 1, cursor: 'pointer' }} onClick={() => play(id)} title="Play now">
                     {byId.get(id)?.title} <span style={{ color: '#666' }}>· {byId.get(id) && releaseOf(byId.get(id)!)?.title}</span>
                   </span>
                   <button style={rowButton} onClick={() => setQueue((q) => q.filter((x) => x !== id))} title="Take it out of Next up">
@@ -1101,6 +1101,7 @@ const Library: React.FC<{
             >
               {!cover && (r.kind === 'Playlist' ? '♫' : r.kind === 'Folder' ? '📁' : r.title.slice(0, 1).toUpperCase())}
               <span
+                tabIndex={0}
                 role="button"
                 title={`Play ${r.title}`}
                 onClick={(e) => {
@@ -1253,6 +1254,8 @@ const ProjectPlayer: React.FC<{
         const by = isPlaylist ? releaseOf(t)?.title : artistsOf(t, r);
         return (
           <div
+            role="button"
+            tabIndex={0}
             key={t.id}
             className="sk-song"
             onClick={() => (t.bounce ? onPlay(t.id) : onOpen(t.id))}
@@ -1718,7 +1721,7 @@ const AllSongs: React.FC<{
           </thead>
           <tbody>
             {shown.map(({ t, r, mixed, mastered, out, step: s }) => (
-              <tr key={t.id} onClick={() => onOpen(t)} title={`Open ${t.title}`} style={{ cursor: 'pointer' }}>
+              <tr tabIndex={0} key={t.id} onClick={() => onOpen(t)} title={`Open ${t.title}`} style={{ cursor: 'pointer' }}>
                 <td style={{ ...td, fontWeight: 700 }}>
                   {t.title}
                   {t.bounce ? ' ♪' : ''}
@@ -2146,7 +2149,13 @@ const TrackPage: React.FC<{
                     <span style={{ color: '#444' }}>
                       {' '}
                       · {project.kind} ·{' '}
-                      {project.lock ? `🔒 checked out by ${project.lock.user}` : project.turn ? `${project.turn.user}'s turn` : 'free'}
+                      {project.lock ? (
+                        <IconLabel icon="lock">checked out by {project.lock.user}</IconLabel>
+                      ) : project.turn ? (
+                        `${project.turn.user}'s turn`
+                      ) : (
+                        'free'
+                      )}
                     </span>
                   )}
                 </span>

@@ -277,6 +277,8 @@ const Conversation: React.FC<{ channel: string }> = ({ channel }) => {
                   {m.refs?.map((r, j) =>
                     r.kind === 'attachment' && r.image ? (
                       <img
+                        role="button"
+                        tabIndex={0}
                         key={j}
                         src={r.url}
                         alt={r.title}
@@ -324,6 +326,7 @@ const Conversation: React.FC<{ channel: string }> = ({ channel }) => {
           }}
         />
         <textarea
+          aria-label="Message"
           value={text}
           onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => {
@@ -349,6 +352,8 @@ const Conversation: React.FC<{ channel: string }> = ({ channel }) => {
 
 export const RefChip: React.FC<{ r: Ref; onOpen?: () => void; onRemove?: () => void }> = ({ r, onOpen, onRemove }) => (
   <span
+    role="button"
+    tabIndex={0}
     onClick={onOpen}
     title={r.kind === 'file' || r.kind === 'folder' ? `${r.app}/${[...(r.dir || []), r.name].join('/')}` : r.kind}
     style={{
@@ -371,7 +376,7 @@ export const RefChip: React.FC<{ r: Ref; onOpen?: () => void; onRemove?: () => v
     <img src={refIcon(r)} alt="" style={{ width: 16, height: 16 }} />
     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</span>
     {onRemove && (
-      <span onClick={onRemove} style={{ cursor: 'pointer', marginLeft: 2 }}>
+      <span role="button" tabIndex={0} aria-label="Remove" onClick={onRemove} style={{ cursor: 'pointer', marginLeft: 2 }}>
         ×
       </span>
     )}

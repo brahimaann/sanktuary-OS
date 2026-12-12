@@ -192,6 +192,7 @@ const OpenVerses: React.FC<{
             <tbody>
               {shown.map((x) => (
                 <tr
+                  tabIndex={0}
                   key={x.id}
                   onClick={() => setSel(x.id === sel ? null : x.id)}
                   className={x.id === sel ? 'sk-signal' : undefined}
@@ -432,7 +433,7 @@ const PostForm: React.FC<{
           </span>,
         )}
         {row('Open', <input style={input} title="Comma-separated, e.g. Verse 2, Bridge" value={f.slots} onChange={set('slots')} />)}
-        {row('Length', <input style={input} placeholder="16 bars" value={f.length} onChange={set('length')} />)}
+        {row('Length', <input aria-label="Length" style={input} placeholder="16 bars" value={f.length} onChange={set('length')} />)}
         {row('Due', <input style={input} type="date" value={f.deadline} onChange={set('deadline')} />)}
         {row(
           'Notes',

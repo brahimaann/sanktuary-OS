@@ -91,6 +91,8 @@ const FilePicker: React.FC<{
             {entries && !shown.length && <div style={{ padding: 6, color: '#666' }}>Nothing to pick here.</div>}
             {shown.map((e) => (
               <div
+                role="button"
+                tabIndex={0}
                 key={e.name}
                 onClick={() => (e.isDir ? (setDir([...dir, e.name]), setChosen(null)) : setChosen(e.name))}
                 style={{

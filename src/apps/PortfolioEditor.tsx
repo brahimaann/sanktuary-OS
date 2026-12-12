@@ -111,6 +111,8 @@ const PortfolioEditor: React.FC<{ who: string; value: Portfolio; onChange: (patc
       >
         {blocks.map((x, i) => (
           <div
+            role="button"
+            tabIndex={0}
             key={x.id}
             draggable
             onDragStart={(e) => (setDrag(x.id), e.dataTransfer.setData('text/plain', x.id))}

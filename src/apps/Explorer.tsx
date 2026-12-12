@@ -358,6 +358,9 @@ export const Explorer: React.FC<ExplorerProps> = ({ path: initialPath = 'C:/', w
               const isSelected = selectedName === link.id;
               return (
                 <div
+                  role="button"
+                  tabIndex={0}
+                  data-dblopen
                   key={link.id}
                   onClick={() => setSelectedName(link.id)}
                   onDoubleClick={() => handleNetworkLinkDoubleClick(link)}
@@ -405,6 +408,9 @@ export const Explorer: React.FC<ExplorerProps> = ({ path: initialPath = 'C:/', w
 
               return (
                 <div
+                  role="button"
+                  tabIndex={0}
+                  data-dblopen
                   key={item.name}
                   onClick={() => setSelectedName(item.name)}
                   onDoubleClick={() => handleItemDoubleClick(item)}

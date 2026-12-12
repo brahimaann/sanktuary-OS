@@ -204,7 +204,7 @@ const PlayDay: React.FC<{ id: string }> = ({ id }) => {
               >
                 {s.got ? '✓' : ''}
               </button>
-              <div style={{ flex: 1, minWidth: 0 }} onClick={() => tick(s, !s.got)}>
+              <div role="button" tabIndex={0} style={{ flex: 1, minWidth: 0 }} onClick={() => tick(s, !s.got)}>
                 <div style={{ textDecoration: s.got ? 'line-through' : undefined }}>
                   {i + 1}. {s.text}
                 </div>
@@ -246,6 +246,7 @@ const PlayDay: React.FC<{ id: string }> = ({ id }) => {
         ))}
         <div style={{ display: 'flex', gap: 6, padding: 12 }}>
           <input
+            aria-label="Add a shot"
             style={{ flex: 1, minWidth: 0, padding: '8px', border: '2px solid #000', fontSize: 15, fontFamily: 'inherit' }}
             placeholder="Add a line (e.g. wide of the car)"
             value={adding}

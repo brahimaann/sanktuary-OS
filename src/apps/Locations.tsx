@@ -217,6 +217,9 @@ const LocationsApp: React.FC = () => {
             )}
             {shown.map((s) => (
               <div
+                role="button"
+                tabIndex={0}
+                data-dblopen
                 key={s.id}
                 className={s.id === selected ? 'sk-signal' : undefined}
                 onClick={() => select(s, true)}
@@ -446,6 +449,8 @@ const SpotMap: React.FC<{
         const on = s.id === selected;
         return (
           <div
+            role="button"
+            tabIndex={0}
             key={s.id}
             title={s.name}
             onPointerDown={(e) => e.stopPropagation()}
@@ -654,6 +659,8 @@ const SpotPanel: React.FC<{
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {s.photos.map((p) => (
             <img
+              role="button"
+              tabIndex={0}
               key={p.id}
               src={photoUrl(p)}
               alt={p.name}
@@ -762,7 +769,7 @@ const SpotPanel: React.FC<{
       {canManage && (
         <div style={{ display: 'flex', gap: 6 }}>
           <button style={button} onClick={() => setChoosing(true)}>
-            {s.members ? `🔒 ${s.members.length + 1} people can see this` : 'Everyone can see this'}...
+            {s.members ? <IconLabel icon="lock">{s.members.length + 1} people can see this</IconLabel> : 'Everyone can see this'}...
           </button>
           <span style={{ flex: 1 }} />
           <button
