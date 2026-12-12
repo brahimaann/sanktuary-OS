@@ -248,9 +248,15 @@
       }
       /* ── CITIES on the front page: doors as photos, then the journal's own section (masthead, clock, bento, people).
          Photos here are full colour with no frames, as the public "gallery" direction asks ── */
+      /* Black and white until the piece reaches the row across the middle of the screen, which shows in soft colour.
+         The piece's own page shows it in full colour */
       .gal img {
-        filter: none;
+        filter: grayscale(1);
         image-rendering: auto;
+        transition: filter 0.5s;
+      }
+      .gal .live img {
+        filter: saturate(0.8);
       }
       .kick {
         text-transform: uppercase;
@@ -850,6 +856,12 @@
         )}${door('/shop', '', 'SHOP', 'apparel', d.products.find((p) => p.image)?.image)}</nav>`;
       }
 
+      // The row across the middle of the screen (a band at its centre) gets .live
+      const centre = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('live', e.isIntersecting)), {
+        root: document,
+        rootMargin: '-45% 0px -45% 0px',
+      });
+
       // ── Tabs ──
       const pages = {
         '': () => `
@@ -928,6 +940,7 @@
         document.title = TITLES[tab];
         document.querySelectorAll('.top nav a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
         app.innerHTML = pages[tab]();
+        app.querySelectorAll('.gal > a').forEach((a) => centre.observe(a));
         const form = document.getElementById('joinForm');
         if (form) form.onsubmit = joinUs;
         if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
