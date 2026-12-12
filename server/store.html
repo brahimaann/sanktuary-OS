@@ -260,6 +260,122 @@
       .foot a {
         color: var(--ink);
       }
+      /* Shop front: a plain page, a wordmark and one loud row of tall strips (one per piece); no window around it */
+      body.front {
+        background: var(--paper);
+        padding: 0;
+      }
+      body.front .wrap {
+        width: 100%;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      body.front .win {
+        border: 0;
+        box-shadow: none;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      body.front .title,
+      body.front .foot {
+        display: none;
+      }
+      body.front .body {
+        flex: 1;
+        padding: 40px 16px 20px;
+        align-items: center;
+        gap: 0;
+      }
+      .mark {
+        background: var(--ink);
+        color: var(--paper);
+        font: 22px var(--label);
+        -webkit-font-smoothing: none;
+        padding: 8px 14px 6px;
+        text-decoration: none;
+        letter-spacing: 1px;
+      }
+      .clock {
+        font:
+          13px/1 'Courier New',
+          monospace;
+        margin-top: 14px;
+      }
+      .strips {
+        margin: auto 0;
+        width: min(700px, 100%);
+        display: flex;
+        gap: 2px;
+        overflow-x: auto;
+        padding-bottom: 6px;
+        scrollbar-color: var(--ink) var(--paper);
+      }
+      .strips a {
+        flex: 1 0 50px;
+        height: min(370px, 55vh);
+        position: relative;
+        border: 2px solid var(--ink);
+        background: var(--dots), var(--paper);
+        color: var(--ink);
+        text-decoration: none;
+        overflow: hidden;
+      }
+      .strips img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .strips a:hover img {
+        filter: invert(1);
+      }
+      .strips a:hover {
+        outline: 3px solid var(--signal);
+        outline-offset: -3px;
+      }
+      /* A piece with no picture: its name, written down the strip */
+      .strips .name {
+        position: absolute;
+        inset: 6px 0;
+        writing-mode: vertical-rl;
+        font: 700 16px var(--pixel);
+        display: flex;
+        align-items: center;
+      }
+      .strips .tag {
+        position: absolute;
+        top: 0;
+        right: 0;
+        background: var(--ink);
+        color: var(--paper);
+        font: 10px var(--label);
+        padding: 2px 4px;
+      }
+      .front-foot {
+        width: min(700px, 100%);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        font:
+          13px 'Courier New',
+          monospace;
+        margin-top: 24px;
+      }
+      .front-foot a {
+        color: var(--ink);
+        text-decoration: none;
+        margin-right: 14px;
+      }
+      .front-foot a:last-child {
+        margin-right: 0;
+      }
+      .front-foot a:hover,
+      .front-foot b {
+        text-decoration: underline;
+      }
     </style>
   </head>
   <body>
@@ -374,13 +490,19 @@
         const c = new URLSearchParams(location.search).get('c');
         const vault = s.products.filter((p) => p.vault);
         if (c === 'vault') return showVault(vault);
+        if (!c)
+          return front(
+            s.products.filter((p) => !p.vault),
+            CATS,
+            vault.length,
+          );
         const selling = s.products.filter((p) => !p.vault);
         const used = Object.keys(CATS).filter((k) => selling.some((p) => p.category === k));
         const shown = selling.filter((p) => !CATS[c] || p.category === c);
         const chips =
           used.length > 1
             ? `<div class="row" style="margin-bottom:8px;flex-wrap:wrap">${[['', 'All'], ...used.map((k) => [k, CATS[k]])]
-                .map(([k, l]) => `<a class="btn${(CATS[c] ? c : '') === k ? ' on' : ''}" href="/shop${k ? '?c=' + k : ''}">${esc(l)}</a>`)
+                .map(([k, l]) => `<a class="btn${(CATS[c] ? c : '') === k ? ' on' : ''}" href="/shop?c=${k || 'all'}">${esc(l)}</a>`)
                 .join('')}</div>`
             : '';
         // Upcoming drops first (soonest first), then everything on sale
@@ -393,6 +515,40 @@
             ? `${chips}<div class="grid">${shown.map((p) => card(p, CATS)).join('')}</div>`
             : '<div class="inset">Nothing for sale right now. Check back soon.</div>') + vaultLink;
         tick();
+      }
+      // The shop's front page: wordmark, Minneapolis time, one row of tall strips, plain links (?c=all is the grid)
+      function front(selling, CATS, vaulted) {
+        title('Shop');
+        document.body.classList.add('front');
+        const used = Object.keys(CATS).filter((k) => selling.some((p) => p.category === k));
+        selling.sort((a, b) => Number(!upcoming(a)) - Number(!upcoming(b)));
+        app.innerHTML = `<a class="mark" href="/shop">SANKTUARY</a><div class="clock" id="clock"></div>
+          ${
+            selling.length
+              ? `<div class="strips">${selling
+                  .map(
+                    (p) =>
+                      `<a href="/shop/${esc(p.slug)}" title="${esc(p.title)}" aria-label="${esc(p.title)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="name">${esc(p.title)}</span>`}${upcoming(p) ? '<span class="tag">soon</span>' : p.soldOut ? '' : p.left !== null && p.left <= 10 ? '<span class="tag">last</span>' : ''}</a>`,
+                  )
+                  .join('')}</div>`
+              : '<div class="strips" style="justify-content:center;align-items:center;min-height:200px">Nothing for sale right now. Check back soon.</div>'
+          }
+          <div class="front-foot"><span><b>shop</b> <a href="/shop?c=all" style="margin-left:14px">view all</a></span>
+          <span>${used
+            .filter((k) => k !== 'merch')
+            .map((k) => `<a href="/shop?c=${k}">${esc(CATS[k].toLowerCase())}</a>`)
+            .join(
+              '',
+            )}${vaulted ? '<a href="/shop?c=vault">the vault</a>' : ''}<a href="/cities">cities</a><a href="/">enter sanktuary</a></span></div>`;
+        const clock = document.getElementById('clock');
+        const show = () => {
+          const d = new Date();
+          const day = d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: '2-digit', day: '2-digit', year: 'numeric' });
+          const t = d.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit' });
+          clock.textContent = `${day} ${t.replace(' ', '').toLowerCase()} MSP`;
+        };
+        show();
+        setInterval(show, 10_000);
       }
       // A drop that hasn't opened yet
       const upcoming = (p) => p.dropAt && Date.parse(p.dropAt) > Date.now();
@@ -460,7 +616,7 @@
                     ? '<div class="note">The shop opens for orders soon.</div>'
                     : `${sizes.length ? `<div class="row" style="margin-top:12px">Size ${sizes.map((x, i) => `<button class="btn${i ? '' : ' on'}" data-size="${esc(x.label)}" data-price="${x.price}">${esc(x.label)}</button>`).join('')}</div>` : ''}<div class="row" style="margin-top:12px">${p.kind === 'physical' ? 'Qty <input id="qty" type="number" min="1" max="10" value="1" style="width:60px">' : ''}
                   <button class="btn big" id="buy">Buy</button></div>${p.left !== null && p.left <= 10 ? `<div class="err" style="margin-top:6px">Only ${p.left} left</div>` : ''}<div class="muted" style="margin-top:6px">Card details go to Stripe, never to us.</div><div class="err" id="e"></div>`
-          }</div></div><div><a class="btn" href="/shop">&larr; All items</a></div>`;
+          }</div></div><div><a class="btn" href="/shop?c=all">&larr; All items</a></div>`;
         tick();
         document.querySelectorAll('[data-pic]').forEach(
           (t) =>
