@@ -314,7 +314,7 @@
         border-top: 2px solid var(--ink);
         padding-top: 8px;
       }
-      .mast a {
+      .mast a:not(.more) {
         font-size: 64px;
         line-height: 1;
         text-decoration: none;
@@ -367,6 +367,38 @@
       }
       .cb a:hover .cap {
         text-decoration: underline;
+      }
+      .drops {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .drops a {
+        text-decoration: none;
+        text-transform: lowercase;
+        min-width: 0;
+      }
+      .drops .ph {
+        position: relative;
+        aspect-ratio: 3 / 4;
+        overflow: hidden;
+        background: var(--ink);
+      }
+      .drops .ph img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .drops a:hover b {
+        text-decoration: underline;
+      }
+      .drops b {
+        display: block;
+        padding-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .faces {
         display: grid;
@@ -599,8 +631,11 @@
         .pdoors a {
           aspect-ratio: 16 / 9;
         }
-        .mast a {
+        .mast a:not(.more) {
           font-size: 32px;
+        }
+        .drops {
+          grid-template-columns: 1fr 1fr;
         }
         .cb {
           grid-template-columns: 1fr 1fr;
@@ -678,7 +713,6 @@
             w: r.date > today ? `Out ${shortDay(r.date)}` : 'Out now',
             t: r.title,
           });
-        for (const p of d.products.slice(0, 2)) out.push({ u: `/shop/${p.slug}`, k: 'Shop', w: 'Drop', t: p.title, img: p.image });
         for (const p of d.pools)
           out.push({
             u: `/pool/${p.slug}`,
@@ -785,6 +819,23 @@
           }
           <a class="more" href="/cities">read all of CITIES &gt;</a></section>`;
       }
+      // ── Shop drops lead the front page: what's coming first, then what's on sale (sold-out pieces stay in the shop's Vault) ──
+      function drops() {
+        const list = d.products
+          .filter((p) => p.image && !p.vault)
+          .sort((a, b) => (b.dropAt || '').localeCompare(a.dropAt || ''))
+          .slice(0, 4);
+        if (!list.length) return '';
+        const tag = (p) =>
+          p.dropAt && new Date(p.dropAt) > new Date() ? `soon · ${shortDay(p.dropAt)}` : p.left ? `last ${p.left}` : 'new';
+        return `<section class="cities"><div class="mast"><a href="/shop">DROPS</a><a class="more" href="/shop">shop all &gt;</a></div>
+          <div class="drops gal">${list
+            .map(
+              (p) =>
+                `<a href="/shop/${esc(p.slug)}"><div class="ph"><img src="${esc(p.image)}" alt="" loading="lazy"><span class="tag">${esc(tag(p))}</span></div><b>${esc(p.title)}</b><span class="muted">${usd(p.price)}</span></a>`,
+            )
+            .join('')}</div></section>`;
+      }
       // The doors as photos: MRND (someone we host), CITIES (the magazine cover), Shop (the newest piece)
       function doors() {
         const host = d.people.find((p) => p.avatar);
@@ -807,8 +858,9 @@
             <p class="intro cur">${esc(d.intro || 'Sanktuary.')}</p>
             <div class="where">MUSIC / ART / FASHION / FILM / TWIN CITIES</div>
           </section>
-          ${doors()}
+          ${drops()}
           ${cities()}
+          ${doors()}
           ${now()}
           ${join()}`,
         mrnd: () => `
