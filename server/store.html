@@ -206,6 +206,19 @@
       .card img {
         border-bottom: 2px solid var(--ink);
       }
+      /* View all: black and white, except the row in the middle of the screen, in slightly lifted colour */
+      .grid.spot .card img {
+        filter: grayscale(1);
+        transition: filter 0.4s;
+      }
+      .grid.spot .card.lit img {
+        filter: saturate(1.15);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .grid.spot .card img {
+          transition: none;
+        }
+      }
       .product img {
         border: 2px solid var(--ink);
         object-fit: contain; /* a print or a book spread is shown whole, never cropped */
@@ -509,9 +522,10 @@
           : '';
         app.innerHTML =
           (shown.length
-            ? `${chips}<div class="grid">${shown.map((p) => card(p, CATS)).join('')}</div>`
+            ? `${chips}<div class="grid spot">${shown.map((p) => card(p, CATS)).join('')}</div>`
             : '<div class="inset">Nothing for sale right now. Check back soon.</div>') + vaultLink;
         tick();
+        spotlight();
       }
       // The shop's front page: wordmark, Minneapolis time, one row of tall strips, plain links (?c=all is the grid)
       function front(selling, CATS, vaulted) {
@@ -546,6 +560,29 @@
         };
         show();
         setInterval(show, 10_000);
+      }
+      // The row of cards nearest the middle of the screen gets colour; scrolling moves it
+      function spotlight() {
+        const cards = [...document.querySelectorAll('.grid.spot .card')];
+        if (!cards.length) return;
+        let raf = 0;
+        const light = () => {
+          raf = 0;
+          const mid = innerHeight / 2;
+          let best = null;
+          let dist = Infinity;
+          for (const c of cards) {
+            const r = c.getBoundingClientRect();
+            const d = Math.abs((r.top + r.bottom) / 2 - mid);
+            if (d < dist) [best, dist] = [r.top, d];
+          }
+          for (const c of cards) c.classList.toggle('lit', Math.abs(c.getBoundingClientRect().top - best) < 2);
+        };
+        const soon = () => (raf ||= requestAnimationFrame(light));
+        addEventListener('scroll', soon, { passive: true });
+        addEventListener('resize', soon);
+        document.querySelectorAll('.grid.spot img').forEach((i) => i.addEventListener('load', soon));
+        light();
       }
       // A drop that hasn't opened yet
       const upcoming = (p) => p.dropAt && Date.parse(p.dropAt) > Date.now();
