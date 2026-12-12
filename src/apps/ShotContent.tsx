@@ -554,7 +554,7 @@ export const ContentBoard: React.FC<{
     song?: Song,
   ) => (
     <React.Fragment key={key}>
-      <tr onClick={() => setOpen(open === key ? null : key)} style={{ cursor: 'pointer' }} title="Show and edit its footage">
+      <tr tabIndex={0} onClick={() => setOpen(open === key ? null : key)} style={{ cursor: 'pointer' }} title="Show and edit its footage">
         <td style={td}>
           {open === key ? '▼' : '►'} {label}
         </td>

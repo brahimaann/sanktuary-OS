@@ -577,7 +577,6 @@ const Board: React.FC<{ boardId: string }> = ({ boardId }) => {
           flex: 1,
           position: 'relative',
           overflow: 'hidden',
-          outline: 'none',
           touchAction: 'none',
           margin: '0 2px',
           border: '2px inset #808080',

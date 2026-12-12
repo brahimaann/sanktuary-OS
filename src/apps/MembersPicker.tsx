@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { displayName, memberFor, useProfiles } from '../utils/profiles';
 import { useWindowManager } from '../wm/manager';
 import Avatar from './Avatar';
+import RetroIcon from '../components/RetroIcon';
 import { button } from './TeamFiles';
 
 /**
@@ -80,7 +81,8 @@ const MembersPicker: React.FC<{
                 <input type="radio" checked={everyone} onChange={() => setEveryone(true)} /> Everyone on the team
               </label>
               <label>
-                <input type="radio" checked={!everyone} onChange={() => setEveryone(false)} /> Only these people 🔒
+                <input type="radio" checked={!everyone} onChange={() => setEveryone(false)} /> Only these people{' '}
+                <RetroIcon name="lock" size={11} />
               </label>
             </>
           )}

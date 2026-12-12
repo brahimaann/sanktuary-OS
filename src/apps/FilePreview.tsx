@@ -762,6 +762,8 @@ const AudioPreview: React.FC<{
         {musical?.key && <span style={cell}>{musical.key}</span>}
         {facts?.hints && (
           <span
+            role="button"
+            tabIndex={0}
             style={{ ...cell, cursor: facts.hints.length ? 'pointer' : undefined, color: facts.hints.length ? '#a00000' : '#006000' }}
             title={facts.hints.length ? 'Marks on top of the waveform show them as you play; click to show them all now' : undefined}
             onClick={() => setShowAll(true)}

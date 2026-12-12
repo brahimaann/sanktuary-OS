@@ -181,37 +181,6 @@
       legend a:hover {
         text-decoration: underline;
       }
-      /* ── The three doors, as a dir listing ── */
-      .doors {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        border-top: 2px solid var(--ink);
-      }
-      .doors a {
-        display: grid;
-        grid-template-columns: 48px 64px minmax(110px, 200px) 1fr 32px;
-        gap: 16px;
-        align-items: baseline;
-        padding: 14px 8px;
-        border-bottom: 2px solid var(--ink);
-        text-decoration: none;
-      }
-      .doors a:hover {
-        background: var(--ink);
-        color: var(--paper);
-      }
-      .doors a:hover .muted {
-        color: var(--paper);
-      }
-      .doors b {
-        font-size: 32px;
-        font-weight: 400;
-        line-height: 1;
-      }
-      .doors .arrow {
-        text-align: right;
-      }
       /* ── Now: what's on, released and written, one card each ── */
       .now {
         display: grid;
@@ -276,6 +245,190 @@
       .item:hover .t {
         background: var(--ink);
         color: var(--paper);
+      }
+      /* ── CITIES on the front page: doors as photos, then the journal's own section (masthead, clock, bento, people).
+         Photos here are full colour with no frames, as the public "gallery" direction asks ── */
+      /* Black and white until the piece reaches the row across the middle of the screen, which shows in soft colour.
+         The piece's own page shows it in full colour */
+      .gal img {
+        filter: grayscale(1);
+        image-rendering: auto;
+        transition: filter 0.5s;
+      }
+      .gal .live img {
+        filter: saturate(0.8);
+      }
+      .kick {
+        text-transform: uppercase;
+      }
+      .tag {
+        position: absolute;
+        top: 0;
+        right: 0;
+        background: var(--paper);
+        color: var(--ink);
+        padding: 0 6px;
+        text-transform: lowercase;
+      }
+      .pdoors {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .pdoors a {
+        position: relative;
+        aspect-ratio: 4 / 5;
+        color: var(--paper);
+        text-decoration: none;
+        background: var(--ink);
+        overflow: hidden;
+      }
+      .pdoors img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        opacity: 0.85;
+        transition: transform 0.6s;
+      }
+      .pdoors a:hover img {
+        transform: scale(1.03);
+      }
+      .pdoors .over {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 16px;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+      }
+      .pdoors .over b {
+        font-size: 32px;
+        display: block;
+      }
+      .cities {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .mast {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+        border-top: 2px solid var(--ink);
+        padding-top: 8px;
+      }
+      .mast a:not(.more) {
+        font-size: 64px;
+        line-height: 1;
+        text-decoration: none;
+      }
+      .cb {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-auto-rows: 200px;
+        grid-auto-flow: dense;
+        gap: 4px;
+      }
+      .cb a {
+        display: flex;
+        flex-direction: column;
+        text-decoration: none;
+        min-width: 0;
+      }
+      .cb .big {
+        grid-column: span 2;
+        grid-row: span 2;
+      }
+      .cb .ph {
+        position: relative;
+        flex: 1;
+        overflow: hidden;
+        background: var(--ink);
+        color: var(--paper);
+      }
+      .cb .ph img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      /* No picture: the title fills the black tile */
+      .cb .ph b {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 8px;
+        text-transform: lowercase;
+      }
+      .cb .cap {
+        padding-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-transform: lowercase;
+      }
+      .cb a:hover .cap {
+        text-decoration: underline;
+      }
+      .drops {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .drops a {
+        text-decoration: none;
+        text-transform: lowercase;
+        min-width: 0;
+      }
+      .drops .ph {
+        position: relative;
+        aspect-ratio: 3 / 4;
+        overflow: hidden;
+        background: var(--ink);
+      }
+      .drops .ph img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .drops a:hover b {
+        text-decoration: underline;
+      }
+      .drops b {
+        display: block;
+        padding-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .faces {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 96px;
+        gap: 8px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+      .faces a {
+        text-decoration: none;
+        text-transform: lowercase;
+      }
+      .faces img,
+      .faces .blank {
+        width: 96px;
+        aspect-ratio: 3 / 4;
+        object-fit: cover;
+        display: block;
+        background: var(--dots), var(--paper);
+      }
+      .more {
+        text-transform: lowercase;
+        align-self: start;
       }
       /* ── The other tabs ── */
       .grid {
@@ -404,6 +557,19 @@
       .full {
         grid-column: 1 / -1;
       }
+      /* Each field keeps its name above it, so it doesn't vanish once you type */
+      .f {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: var(--dim);
+        font-size: 0.85em;
+        text-transform: uppercase;
+      }
+      .f > * {
+        font-size: 1rem;
+        text-transform: none;
+      }
       button {
         justify-self: start;
         grid-column: 1 / -1;
@@ -462,22 +628,27 @@
         .intro {
           font-size: 24px;
         }
-        .doors a {
-          grid-template-columns: 40px 1fr 16px;
-          gap: 4px 10px;
-        }
-        .doors .dir {
-          display: none;
-        }
-        .doors .muted {
-          grid-column: 2;
-        }
-        .doors .arrow {
-          grid-column: 3;
-          grid-row: 1;
-        }
         .now {
           grid-template-columns: 1fr 1fr;
+        }
+        .pdoors {
+          grid-template-columns: 1fr;
+        }
+        .pdoors a {
+          aspect-ratio: 16 / 9;
+        }
+        .mast a:not(.more) {
+          font-size: 32px;
+        }
+        .drops {
+          grid-template-columns: 1fr 1fr;
+        }
+        .cb {
+          grid-template-columns: 1fr 1fr;
+          grid-auto-rows: 150px;
+        }
+        .cb .big {
+          grid-column: 1 / -1;
         }
       }
     </style>
@@ -534,6 +705,7 @@
       const today = new Date().toLocaleDateString('en-CA');
       let d = null;
       let videos = [];
+      let interviewed = [];
 
       // ── Now: the latest of everything, one card each (Sala-style), at most eight ──
       function now() {
@@ -547,8 +719,6 @@
             w: r.date > today ? `Out ${shortDay(r.date)}` : 'Out now',
             t: r.title,
           });
-        for (const p of d.posts.slice(0, 3)) out.push({ u: p.url, k: 'CITIES', w: shortDay(p.date), t: p.title, img: p.image });
-        for (const p of d.products.slice(0, 2)) out.push({ u: `/shop/${p.slug}`, k: 'Shop', w: 'Drop', t: p.title, img: p.image });
         for (const p of d.pools)
           out.push({
             u: `/pool/${p.slug}`,
@@ -604,15 +774,93 @@
       const join = () => `<fieldset id="join"><legend>Join Sanktuary</legend>
         <div>Artist, engineer, photographer, writer or supporter: tell us about you and we will reach out.</div>
         <form id="joinForm">
-          <input name="name" placeholder="Your name" required maxlength="100">
-          <input name="email" type="email" placeholder="Email" required maxlength="200">
-          <select name="role"><option>Artist</option><option>Engineer / producer</option><option>Photographer / video</option><option>Writer</option><option>Supporter</option><option>Other</option></select>
-          <input name="links" placeholder="Links to your work (optional)" maxlength="300">
-          <textarea name="message" rows="3" placeholder="A little about you" maxlength="2000"></textarea>
+          <label class="f">Name<input name="name" placeholder="Your name" required maxlength="100" autocomplete="name"></label>
+          <label class="f">Email<input name="email" type="email" placeholder="you@example.com" required maxlength="200" autocomplete="email"></label>
+          <label class="f">I am<select name="role"><option>Artist</option><option>Engineer / producer</option><option>Photographer / video</option><option>Writer</option><option>Supporter</option><option>Other</option></select></label>
+          <label class="f">Links to your work (optional)<input name="links" placeholder="Instagram, SoundCloud..." maxlength="300"></label>
+          <label class="f full">A little about you<textarea name="message" rows="3" maxlength="2000"></textarea></label>
           <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
           <span class="full muted" id="joinMsg"></span>
           <button>Send</button>
         </form></fieldset>`;
+
+      // ── CITIES on the front page: a masthead with the Twin Cities clock, the newest story big beside four more,
+      // and the people we've interviewed. Empty when there's nothing published yet ──
+      const KINDS = { profile: 'profile', 'case-study': 'case study', spotlight: 'spotlight' };
+      const LINES = { heart: 'heart', essays: 'essay', 'field-notes': 'field note' };
+      const kindOf = (p) => (p.source === 'substack' ? 'substack' : KINDS[p.kind] || LINES[p.line] || 'cities');
+      const msp = () =>
+        new Date()
+          .toLocaleString('en-US', {
+            timeZone: 'America/Chicago',
+            month: '2-digit',
+            day: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+          .replace(',', '')
+          .replace(/ ([AP])M/, (_, m) => m.toLowerCase() + 'm') + ' MSP';
+      setInterval(() => document.querySelector('.mast .clock')?.replaceChildren(msp()), 20_000);
+      const tile = (p, size = '') =>
+        `<a class="${size}" ${href(p.url)}><div class="ph">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<b>${esc(p.title)}</b>`}<span class="tag">${esc(kindOf(p))}</span></div><span class="cap">${esc(p.title)}</span></a>`;
+      function cities() {
+        if (!d.posts.length) return '';
+        // Stories with pictures first, so the big tile is a photo
+        const [lead, ...rest] = [...d.posts.filter((p) => p.image), ...d.posts.filter((p) => !p.image)];
+        return `<section class="cities"><div class="mast"><a href="/cities">CITIES</a><span class="clock muted">${msp()}</span></div>
+          <div class="cb gal">${tile(lead, 'big')}${rest
+            .slice(0, 4)
+            .map((p) => tile(p))
+            .join('')}</div>
+          ${
+            interviewed.length
+              ? `<div class="faces gal">${interviewed
+                  .map(
+                    (x) =>
+                      `<a href="${esc(x.url)}">${x.portrait ? `<img src="${esc(x.portrait)}" alt="" loading="lazy">` : '<span class="blank"></span>'}${esc(x.name)}</a>`,
+                  )
+                  .join('')}</div>`
+              : ''
+          }
+          <a class="more" href="/cities">read all of CITIES &gt;</a></section>`;
+      }
+      // ── Shop drops lead the front page: what's coming first, then what's on sale (sold-out pieces stay in the shop's Vault) ──
+      function drops() {
+        const list = d.products
+          .filter((p) => p.image && !p.vault)
+          .sort((a, b) => (b.dropAt || '').localeCompare(a.dropAt || ''))
+          .slice(0, 4);
+        if (!list.length) return '';
+        const tag = (p) =>
+          p.dropAt && new Date(p.dropAt) > new Date() ? `soon · ${shortDay(p.dropAt)}` : p.left ? `last ${p.left}` : 'new';
+        return `<section class="cities"><div class="mast"><a href="/shop">DROPS</a><a class="more" href="/shop">shop all &gt;</a></div>
+          <div class="drops gal">${list
+            .map(
+              (p) =>
+                `<a href="/shop/${esc(p.slug)}"><div class="ph"><img src="${esc(p.image)}" alt="" loading="lazy"><span class="tag">${esc(tag(p))}</span></div><b>${esc(p.title)}</b><span class="muted">${usd(p.price)}</span></a>`,
+            )
+            .join('')}</div></section>`;
+      }
+      // The doors as photos: MRND (someone we host), CITIES (the magazine cover), Shop (the newest piece)
+      function doors() {
+        const host = d.people.find((p) => p.avatar);
+        const door = (u, tab, name, line, img) =>
+          `<a href="${u}"${tab ? ` data-tab="${tab}"` : ''}>${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ''}<div class="over"><span class="kick">${line}</span><b>${name}</b></div></a>`;
+        return `<nav class="pdoors gal">${door('/welcome/mrnd', 'mrnd', 'MRND', 'music + talent', host && `/api/public/avatar/${host.username}`)}${door(
+          '/cities',
+          '',
+          'CITIES',
+          'the journal',
+          '/magazine/pages/cover.webp',
+        )}${door('/shop', '', 'SHOP', 'apparel', d.products.find((p) => p.image)?.image)}</nav>`;
+      }
+
+      // The row across the middle of the screen (a band at its centre) gets .live
+      const centre = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('live', e.isIntersecting)), {
+        root: document,
+        rootMargin: '-45% 0px -45% 0px',
+      });
 
       // ── Tabs ──
       const pages = {
@@ -622,11 +870,9 @@
             <p class="intro cur">${esc(d.intro || 'Sanktuary.')}</p>
             <div class="where">MUSIC / ART / FASHION / FILM / TWIN CITIES</div>
           </section>
-          <ol class="doors">
-            <li><a href="/welcome/mrnd" data-tab="mrnd"><span>[01]</span><span class="dir muted">&lt;DIR&gt;</span><b>MRND</b><span class="muted">Music. The talent we host and our releases, and where to listen.</span><span class="arrow">&gt;</span></a></li>
-            <li><a href="/welcome/mhotc" data-tab="mhotc"><span>[02]</span><span class="dir muted">&lt;DIR&gt;</span><b>MHOTC</b><span class="muted">Community. CITIES, our journal of the Twin Cities arts scene, plus events, stories and vlogs.</span><span class="arrow">&gt;</span></a></li>
-            <li><a href="/shop"><span>[03]</span><span class="dir muted">&lt;DIR&gt;</span><b>SHOP</b><span class="muted">Apparel. Merakaiya and the rest of our apparel and releases.</span><span class="arrow">&gt;</span></a></li>
-          </ol>
+          ${drops()}
+          ${cities()}
+          ${doors()}
           ${now()}
           ${join()}`,
         mrnd: () => `
@@ -694,6 +940,7 @@
         document.title = TITLES[tab];
         document.querySelectorAll('.top nav a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
         app.innerHTML = pages[tab]();
+        app.querySelectorAll('.gal > a').forEach((a) => centre.observe(a));
         const form = document.getElementById('joinForm');
         if (form) form.onsubmit = joinUs;
         if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
@@ -726,10 +973,14 @@
         fetch('/api/blog/videos')
           .then((r) => r.json())
           .catch(() => ({ videos: [] })),
+        fetch('/api/blog/people')
+          .then((r) => r.json())
+          .catch(() => ({ people: [] })),
       ]).then(
-        ([dir, v]) => {
+        ([dir, v, ppl]) => {
           d = dir;
           videos = v.videos || [];
+          interviewed = ppl.people || [];
           show();
         },
         () => (app.textContent = 'Sanktuary is resting right now. Try again in a minute.'),

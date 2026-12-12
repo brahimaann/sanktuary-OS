@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '@clerk/react';
-import RetroIcon from '../components/RetroIcon';
+import RetroIcon, { IconLabel } from '../components/RetroIcon';
 import MoreMenu, { MenuHead, MenuItem } from '../components/MoreMenu';
 import { useWindowManager } from '../wm/manager';
 import { getCookie } from '../utils/cookies';
@@ -901,6 +901,7 @@ const TeamFiles: React.FC<TeamFilesProps> = ({ app, name, initialPath }) => {
                   const by = ({ Name: 'name', Size: 'largest', Modified: 'newest' } as Record<string, Sort>)[h];
                   return (
                     <th
+                      tabIndex={0}
                       key={h}
                       style={{ ...th, width: h === 'Size' ? 80 : h === 'Modified' ? 150 : undefined, cursor: by ? 'pointer' : undefined }}
                       onClick={() => by && setSort(by)}
@@ -1076,7 +1077,11 @@ const TeamFiles: React.FC<TeamFilesProps> = ({ app, name, initialPath }) => {
       {xfer && <ProgressBar t={xfer} />}
       <div style={statusBar}>
         {status ||
-          (lockedBy && `🔒 ${lockedBy.project} is checked out by ${lockedBy.user}: you can view and download, not change.`) ||
+          (lockedBy && (
+            <IconLabel icon="lock">
+              {lockedBy.project} is checked out by {lockedBy.user}: you can view and download, not change.
+            </IconLabel>
+          )) ||
           `${found ? `${found.length} found` : `${entries.length} object(s)`} · ${{ none: '', view: 'view only', upload: 'you can upload and delete your own files', edit: 'full edit' }[rights]}${quota ? ` · ${formatSize(quota.used)} of ${formatSize(quota.quota)} used` : ''} — ${isTouch ? 'tap' : 'double-click'} to open${can('upload') ? ' · drag files here to upload' : ''}`}
       </div>
     </div>

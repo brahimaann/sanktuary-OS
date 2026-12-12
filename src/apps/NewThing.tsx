@@ -435,7 +435,13 @@ const NewForm: React.FC<{ initial?: Kind }> = ({ initial }) => {
                   }}
                 >
                   {w}
-                  <span onClick={() => removeWriter(i)} style={{ cursor: 'pointer', fontWeight: 700, color: '#a00000', fontSize: 10 }}>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Remove writer"
+                    onClick={() => removeWriter(i)}
+                    style={{ cursor: 'pointer', fontWeight: 700, color: '#a00000', fontSize: 10 }}
+                  >
                     ×
                   </span>
                 </span>

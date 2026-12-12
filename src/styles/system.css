@@ -583,3 +583,16 @@ button:disabled {
     display: none;
   }
 }
+
+/* Zoom is allowed (pinch, Ctrl +/-). No double-tap zoom, so quick taps on icons stay taps.
+   On touch screens, text boxes are at least 16px so iPhone doesn't zoom in when one is tapped. */
+html {
+  touch-action: manipulation;
+}
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important; /* beats inline sizes */
+  }
+}

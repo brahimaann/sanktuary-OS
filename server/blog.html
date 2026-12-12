@@ -555,6 +555,11 @@
       .song audio {
         width: 100%;
       }
+      .px {
+        width: 1em;
+        height: 1em;
+        vertical-align: -0.15em;
+      }
       .reacts {
         display: flex;
         border-top: 2px solid var(--ink);
@@ -830,6 +835,176 @@
         color: var(--ink);
         margin: 22px 0 8px;
       }
+      /* The CITIES front page: a bento grid of mixed-size tiles. Pictures go 1-bit (filter in the body) and show colour on hover */
+      .wrap:has(.bento) {
+        width: min(1100px, 100%);
+      }
+      .bento {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-auto-rows: minmax(170px, auto);
+        grid-auto-flow: dense;
+        gap: 10px;
+      }
+      /* Supreme-plain: the picture is the tile, a small tag in its corner and one line of caption under it */
+      .tile {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        color: inherit;
+        text-decoration: none;
+      }
+      .tile.big {
+        grid-column: span 2;
+        grid-row: span 2;
+      }
+      .tile.tall {
+        grid-row: span 2;
+      }
+      .tile.wide {
+        grid-column: span 2;
+      }
+      .tile .pic {
+        flex: 1;
+        min-height: 150px;
+        position: relative;
+        overflow: hidden;
+        border: 2px solid var(--ink);
+        background: var(--ink);
+        color: var(--paper);
+      }
+      .tile:hover .pic {
+        transform: translate(-2px, -2px);
+        box-shadow: 4px 4px 0 var(--ink);
+      }
+      .tile .pic img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        /* Black and white until the tile reaches the row across the middle of the screen, which shows in soft colour.
+           The story itself shows its pictures in full colour */
+        filter: grayscale(1);
+        transition: filter 0.5s;
+      }
+      .tile.live .pic img,
+      .bento .face.live img {
+        filter: saturate(0.8);
+      }
+      .tile .pic .chip {
+        position: absolute;
+        top: 0;
+        right: 0;
+        margin: 0;
+        border-left: 2px solid var(--ink);
+        border-bottom: 2px solid var(--ink);
+        background: var(--paper);
+        color: var(--ink);
+      }
+      /* No picture: the title itself fills the black tile */
+      .tile .pic h2 {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 8px;
+        margin: 0;
+        font: 700 22px/1.15 var(--pixel);
+      }
+      .tile .cap {
+        font: 16px/1.3 var(--read);
+        -webkit-font-smoothing: none;
+        padding-top: 5px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .tile.big .cap {
+        font: 700 26px/1.15 var(--pixel);
+        white-space: normal;
+      }
+      .stamp {
+        text-align: center;
+        font: 16px var(--read);
+        -webkit-font-smoothing: none;
+        padding: 14px 0 28px;
+      }
+      /* Ink tiles: words only, white on black, like the OS prompt */
+      .tile.ink {
+        background: var(--ink);
+        color: var(--paper);
+      }
+      .dir {
+        font: 16px/1.6 var(--read);
+        -webkit-font-smoothing: none;
+        padding: 10px;
+      }
+      .dir a {
+        color: var(--paper);
+        display: block;
+        text-decoration: none;
+      }
+      .dir a:hover {
+        background: var(--signal);
+        color: var(--ink);
+      }
+      .dir .cur {
+        animation: blink 1s steps(1) infinite;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .bento .people {
+        grid-column: 1 / -1;
+        grid-auto-flow: column;
+        grid-auto-columns: 112px;
+        grid-template-columns: none;
+        overflow-x: auto;
+        margin: 0;
+        padding-bottom: 4px;
+      }
+      .bento .face {
+        border: 0;
+        background: none;
+      }
+      .bento .face img,
+      .bento .face .blank {
+        border: 2px solid var(--ink);
+        background: var(--dots), var(--paper);
+        filter: grayscale(1);
+        transition: filter 0.5s;
+      }
+      .bento .face:hover {
+        transform: none;
+        box-shadow: none;
+      }
+      @media (max-width: 820px) {
+        .bento {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-auto-rows: minmax(150px, auto);
+          gap: 8px;
+        }
+        .tile.big {
+          grid-column: 1 / -1;
+          grid-row: auto;
+        }
+        .tile.big .pic {
+          min-height: 300px;
+        }
+        .tile.big .cap {
+          font-size: 22px;
+        }
+        .tile .pic h2 {
+          font-size: 17px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dir .cur {
+          animation: none;
+        }
+      }
       @media (max-width: 520px) {
         .post {
           flex-direction: column;
@@ -896,6 +1071,7 @@
         } else
           bar.innerHTML = `<span>${{ heart: 'Profiles, case studies and spotlights from the Twin Cities arts scene.', 'field-notes': 'Straight from the field: shoots, sessions and shows.' }[section]}</span>`;
         const shown = inSection.filter((p) => section !== 'essays' || !filter || p.publication === filter);
+        if (section === 'heart') return bento(shown);
         const faces = section === 'heart' && people.length ? `<div class="people">${people.map(face).join('')}</div>` : '';
         // Heart of the Cities opens with the magazine
         const magazine =
@@ -918,6 +1094,47 @@
                     </div></a>`,
               )
               .join('') || '<div class="empty">Nothing here yet. Check back soon.</div>';
+      }
+
+      // The front page as a bento grid: the newest story big, the magazine tall, the latest essay and field note
+      // beside them, the people we've interviewed in a row, then the rest of Heart in mixed sizes and a door to every section
+      const tile = (p, size = '', href = p.url, tag = chip(p), cap = p.title) =>
+        `<a class="tile ${size}" href="${esc(href)}" ${href.startsWith('/cities') ? 'data-nav' : ''}><div class="pic">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<h2>${esc(p.title)}</h2>`}${tag}</div>
+          ${p.image ? `<div class="cap">${esc(cap)}</div>` : ''}</a>`;
+      // A Twin Cities clock over the grid, as the shop sites stamp the time
+      const stamp = () =>
+        new Date()
+          .toLocaleString('en-US', {
+            timeZone: 'America/Chicago',
+            month: '2-digit',
+            day: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+          .replace(',', '')
+          .replace(/ ([AP])M/, (_, m) => m.toLowerCase() + 'm') + ' MSP';
+      setInterval(() => document.querySelector('.stamp')?.replaceChildren(stamp()), 20_000);
+      // The row across the middle of the screen (a band at its centre) gets .live
+      const centre = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('live', e.isIntersecting)), {
+        root: document,
+        rootMargin: '-45% 0px -45% 0px',
+      });
+      function bento(heart) {
+        const [lead, ...rest] = heart;
+        const latest = (line) => all.find((p) => p.line === line);
+        const doors = SECTIONS.slice(1)
+          .map(([k, name]) => `<a href="/cities/${k}" data-nav>&lt;DIR&gt; ${esc(name.toUpperCase())}</a>`)
+          .join('');
+        app.innerHTML = `<div class="stamp">${stamp()}</div><div class="bento">
+          ${lead ? tile(lead, 'big') : ''}
+          ${tile({ title: 'CITIES Vol. 1', image: '/magazine/pages/cover.webp' }, 'tall', '/magazine', '<span class="chip">Magazine</span>')}
+          ${[latest('essays'), latest('field-notes')].map((p) => (p ? tile(p) : '')).join('')}
+          ${people.length ? `<div class="people">${people.map(face).join('')}</div>` : ''}
+          ${rest.map((p, i) => tile(p, ['wide', '', '', 'tall', '', ''][i % 6])).join('')}
+          <div class="tile ink dir"><div>C:\\CITIES&gt;<span class="cur">_</span></div>${doors}</div>
+        </div>${heart.length ? '' : '<div class="empty">More stories soon.</div>'}`;
+        app.querySelectorAll('.bento .tile, .bento .face').forEach((t) => centre.observe(t));
       }
 
       // Our own posts are plain text: paragraphs, https links made clickable, and a line that is just one of our
@@ -1019,11 +1236,16 @@
 
       // The moodboard of the month: whatever the team dropped on its board this month, as a wall sorted into four
       // moods. Visitors filter by mood, play clips and songs, react, or hit Shuffle to watch it full screen.
+      // Each mood wears an 8x8 1-bit glyph (flame, shades, tear, sparkle) instead of an emoji
+      const pix = (rows) =>
+        `<svg class="px" viewBox="0 0 8 8" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="${rows
+          .map((r, y) => [...r].map((c, x) => (c === '#' ? `M${x} ${y}h1v1h-1z` : '')).join(''))
+          .join('')}"/></svg>`;
       const MOODS = [
-        ['hype', '🔥', 'Hype'],
-        ['cool', '😎', 'Cool'],
-        ['sad', '😢', 'Sad'],
-        ['beautiful', '✨', 'Beautiful'],
+        ['hype', pix(['...#....', '...##...', '..###...', '..####..', '.##.###.', '.#...##.', '.##..##.', '..####..']), 'Hype'],
+        ['cool', pix(['........', '........', '########', '###..###', '.##..##.', '........', '..####..', '........']), 'Cool'],
+        ['sad', pix(['.######.', '#......#', '#.#..#.#', '#.#....#', '#......#', '#..##..#', '#.#..#.#', '.######.']), 'Sad'],
+        ['beautiful', pix(['...#....', '...#....', '..###...', '#######.', '..###...', '...#....', '...#....', '........']), 'Beautiful'],
       ];
       let allMonths = null;
       let mood = null; // { month, drops, ... } on screen
@@ -1106,7 +1328,7 @@
         return `<div class="words" style="background:${esc(d.color || '#fff')}">${esc(d.text)}</div>`;
       }
       const reactBar = (d) =>
-        `<div class="reacts">${MOODS.map(([k, e]) => `<button class="${tapped(d.id, k) ? 'on' : ''}" data-r="${k}" data-id="${d.id}" title="${k}">${e} <span>${d.reactions[k] || ''}</span></button>`).join('')}</div>`;
+        `<div class="reacts">${MOODS.map(([k, e]) => `<button class="${tapped(d.id, k) ? 'on' : ''}" data-r="${k}" data-id="${d.id}" title="${k}" aria-label="${k}">${e} <span>${d.reactions[k] || ''}</span></button>`).join('')}</div>`;
       async function react(btn) {
         const { id, r } = btn.dataset;
         if (tapped(id, r)) return;

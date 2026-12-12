@@ -315,6 +315,8 @@ export const Taskbar: React.FC = () => {
         )}
         <img src="/images/icons/speaker-16x16.png?v=2" alt="Volume" className="tray-speaker w-4 h-4 mr-2 image-render-pixelated" />
         <span
+          role="button"
+          tabIndex={0}
           className="taskbar-time cursor-pointer select-none px-1 hover:bg-black hover:text-white"
           onClick={() => setCalendarOpen(!calendarOpen)}
           title="Click to view calendar & clock"

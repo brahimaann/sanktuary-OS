@@ -194,6 +194,7 @@ export const Comments: React.FC<{
           )}
           <div style={{ display: 'flex', gap: 4, padding: 4 }}>
             <textarea
+              aria-label="Comment"
               ref={box}
               value={text}
               rows={1}

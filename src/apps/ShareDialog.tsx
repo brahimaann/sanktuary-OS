@@ -89,7 +89,13 @@ const SendInTeams: React.FC<{ item: Ref; onClose: (sentTo?: string) => void }> =
           ))}
         </select>
       </label>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a message (optional)" style={field} />
+      <input
+        aria-label="Message"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Add a message (optional)"
+        style={field}
+      />
       {err && <div style={{ color: '#a00000' }}>{err}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
         <button style={button} onClick={() => onClose()}>
@@ -166,6 +172,7 @@ export const PublicLinks: React.FC<{ item?: Ref; board?: string; onClose: () => 
         </select>
         Password
         <input
+          aria-label="Password"
           type="text"
           value={password}
           onChange={(e) => setPassword(e.target.value)}

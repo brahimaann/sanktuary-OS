@@ -634,7 +634,6 @@ const LocalEchoTerminal: React.FC = () => {
           cursor: pointer;
           width: 22px;
           height: 22px;
-          outline: none;
         }
         .dos-btn:hover {
           background: #fff;
@@ -660,7 +659,6 @@ const LocalEchoTerminal: React.FC = () => {
           font-family: monospace;
           font-size: 11px;
           padding: 1px 3px;
-          outline: none;
           height: 20px;
           width: 72px;
           cursor: pointer;
@@ -834,11 +832,17 @@ const LocalEchoTerminal: React.FC = () => {
 
         {/* Authentic MS-DOS Utility Cyan Status Bar */}
         <div style={dosFooterStyle}>
-          <div className="dos-footer-item" onClick={handleReadFull} title="Open in Notepad (Press F3)">
+          <div role="button" tabIndex={0} className="dos-footer-item" onClick={handleReadFull} title="Open in Notepad (Press F3)">
             <span className="dos-hotkey">F3</span>
             <span>Read Full</span>
           </div>
-          <div className="dos-footer-item" onClick={() => closeWindow('ppls-local-echo')} title="Dismiss Terminal (Press ESC)">
+          <div
+            role="button"
+            tabIndex={0}
+            className="dos-footer-item"
+            onClick={() => closeWindow('ppls-local-echo')}
+            title="Dismiss Terminal (Press ESC)"
+          >
             <span className="dos-hotkey">Esc</span>
             <span>Dismiss</span>
           </div>

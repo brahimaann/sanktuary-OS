@@ -183,6 +183,8 @@ const Directory: React.FC = () => {
               {rows.map(([name, detail, ico], i) => (
                 <React.Fragment key={i}>
                   <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => activate(i)}
                     style={{
                       display: 'flex',
@@ -373,6 +375,8 @@ const TreeRow: React.FC<{ ico: string; text: string; indent?: boolean; active: b
   onClick,
 }) => (
   <div
+    role="button"
+    tabIndex={0}
     onClick={onClick}
     style={{
       display: 'flex',

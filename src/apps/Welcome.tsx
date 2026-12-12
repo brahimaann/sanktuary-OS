@@ -231,7 +231,13 @@ const Welcome: React.FC<{ tour?: boolean }> = ({ tour }) => {
         {f && f.posts.length > 0 && (
           <Section title="From CITIES">
             {f.posts.map((p) => (
-              <div key={p.id} onClick={() => openBlog(p.url)} style={{ cursor: 'pointer', display: 'flex', gap: 8 }}>
+              <div
+                role="button"
+                tabIndex={0}
+                key={p.id}
+                onClick={() => openBlog(p.url)}
+                style={{ cursor: 'pointer', display: 'flex', gap: 8 }}
+              >
                 {p.image && <img src={p.image} alt="" style={{ width: 64, height: 48, objectFit: 'cover', border: '1px solid #808080' }} />}
                 <div style={{ minWidth: 0 }}>
                   <b>{p.title}</b>
@@ -378,7 +384,13 @@ const JoinForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         ))}
       </select>
       Links
-      <input style={field} value={v.links} onChange={set('links')} placeholder="Instagram, SoundCloud, portfolio..." />
+      <input
+        aria-label="Links to your work"
+        style={field}
+        value={v.links}
+        onChange={set('links')}
+        placeholder="Instagram, SoundCloud, portfolio..."
+      />
       <span style={{ alignSelf: 'start' }}>Your work</span>
       <textarea
         style={{ ...field, resize: 'vertical' }}
@@ -388,9 +400,21 @@ const JoinForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         placeholder="What you'd show or perform: pieces, sizes, medium, set length..."
       />
       Needs
-      <input style={field} value={v.needs} onChange={set('needs')} placeholder="Wall space, table, power, sound, projector..." />
+      <input
+        aria-label="What you need"
+        style={field}
+        value={v.needs}
+        onChange={set('needs')}
+        placeholder="Wall space, table, power, sound, projector..."
+      />
       Availability
-      <input style={field} value={v.availability} onChange={set('availability')} placeholder="Dates or days you're free" />
+      <input
+        aria-label="Availability"
+        style={field}
+        value={v.availability}
+        onChange={set('availability')}
+        placeholder="Dates or days you're free"
+      />
       <span style={{ alignSelf: 'start' }}>Message</span>
       <textarea style={{ ...field, resize: 'vertical' }} rows={3} value={v.message} onChange={set('message')} />
       {/* Hidden from people; bots fill it in and get ignored */}

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Board shared from Sanktuary</title>
     <link rel="icon" href="/favicon.ico" />
@@ -214,6 +214,11 @@
         flex-direction: column;
         gap: 8px;
       }
+      .f {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
       .dlg input,
       .dlg textarea {
         font: inherit;
@@ -258,7 +263,7 @@
         <div class="title"><span>Protected board</span></div>
         <form id="unlock">
           This board needs a password.
-          <input type="password" id="pw" autocomplete="off" required />
+          <input type="password" id="pw" autocomplete="off" required aria-label="Board password" />
           <div class="err" id="lockErr"></div>
           <div class="row"><button>Open</button></div>
         </form>
@@ -269,8 +274,8 @@
       <div class="dlg">
         <div class="title"><span>Add a comment</span></div>
         <form id="noteForm">
-          <input id="noteName" placeholder="Your name" maxlength="60" required />
-          <textarea id="noteText" rows="4" placeholder="Your comment" maxlength="1000" required></textarea>
+          <label class="f">Your name<input id="noteName" maxlength="60" required autocomplete="name" /></label>
+          <label class="f">Your comment<textarea id="noteText" rows="4" maxlength="1000" required></textarea></label>
           <div class="err" id="noteErr"></div>
           <div class="row">
             <button type="button" data-close>Cancel</button>
@@ -285,9 +290,9 @@
         <div class="title"><span>Request access</span></div>
         <form id="reqForm">
           Ask for a Sanktuary account and access to this board. The board's owner and our admins will get back to you.
-          <input id="reqName" placeholder="Your name" maxlength="100" required />
-          <input id="reqEmail" type="email" placeholder="Email" maxlength="200" required />
-          <textarea id="reqMsg" rows="3" placeholder="Why do you need access? (optional)" maxlength="2000"></textarea>
+          <label class="f">Your name<input id="reqName" maxlength="100" required autocomplete="name" /></label>
+          <label class="f">Email<input id="reqEmail" type="email" maxlength="200" required autocomplete="email" /></label>
+          <label class="f">Why do you need access? (optional)<textarea id="reqMsg" rows="3" maxlength="2000"></textarea></label>
           <input class="hp" id="reqSite" tabindex="-1" autocomplete="off" aria-hidden="true" />
           <div class="err" id="reqErr"></div>
           <div class="row">

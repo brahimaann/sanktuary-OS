@@ -175,6 +175,8 @@ const AdminPanel: React.FC<{ page?: Page }> = ({ page: openAt }) => {
               {group && <div style={{ color: '#404040', padding: '0 4px 2px', fontSize: 10, textTransform: 'uppercase' }}>{group}</div>}
               {pages.map((t) => (
                 <div
+                  role="button"
+                  tabIndex={0}
                   key={t}
                   onClick={() => setView(t)}
                   style={{
@@ -718,14 +720,14 @@ const FolderPicker: React.FC<{ drive: string; driveName: string; start: string; 
         </div>
         <div style={{ height: 240, overflow: 'auto', background: '#fff', border: '2px inset #808080' }}>
           {path.length > 0 && (
-            <div style={pickRow} onClick={() => setPath(path.slice(0, -1))}>
+            <div role="button" tabIndex={0} style={pickRow} onClick={() => setPath(path.slice(0, -1))}>
               ⬑ ..
             </div>
           )}
           {err && <div style={{ padding: 6, color: '#a00000' }}>{err}</div>}
           {!err && !folders && <div style={{ padding: 6 }}>Loading...</div>}
           {folders?.map((f) => (
-            <div key={f} style={pickRow} onClick={() => setPath([...path, f])}>
+            <div role="button" tabIndex={0} key={f} style={pickRow} onClick={() => setPath([...path, f])}>
               📁 {f}
             </div>
           ))}
@@ -896,6 +898,7 @@ const StoriesTab: React.FC = () => {
           <input style={input} value={open.title} onChange={(e) => set({ title: e.target.value })} />
           Subtitle
           <input
+            aria-label="Subtitle"
             style={input}
             value={open.subtitle}
             placeholder="e.g. Minneapolis & Saint Paul, 2026"
@@ -958,6 +961,7 @@ const StoriesTab: React.FC = () => {
                   {it.file.split('/').pop()}
                 </span>
                 <input
+                  aria-label="Caption"
                   style={input}
                   value={it.caption}
                   placeholder="Caption (optional)"
@@ -1163,6 +1167,8 @@ const ShopTab: React.FC = () => {
         </div>
         {pools.map((p) => (
           <div
+            role="button"
+            tabIndex={0}
             key={p.id}
             onClick={() => setOpenPool(p.id === openPool ? null : p.id)}
             style={{ ...pickRow, background: p.id === openPool ? '#000' : '#fff', color: p.id === openPool ? '#fff' : '#000' }}
@@ -1270,6 +1276,8 @@ const ShopTab: React.FC = () => {
         </div>
         {products.map((p) => (
           <div
+            role="button"
+            tabIndex={0}
             key={p.id}
             onClick={() => setOpenProduct(p.id === openProduct ? null : p.id)}
             style={{ ...pickRow, background: p.id === openProduct ? '#000' : '#fff', color: p.id === openProduct ? '#fff' : '#000' }}
@@ -1395,6 +1403,7 @@ const ShopTab: React.FC = () => {
             </span>
             Capsule
             <input
+              aria-label="Capsule"
               style={input}
               key={`c-${product.capsule}`}
               placeholder="e.g. Capsule 01: TSIMY (groups a drop)"
@@ -2222,6 +2231,8 @@ const BlogTab: React.FC = () => {
         </div>
         {data.posts.map((p) => (
           <div
+            role="button"
+            tabIndex={0}
             key={p.id}
             onClick={() => setOpenId(p.id === openId ? null : p.id)}
             style={{
@@ -2401,6 +2412,8 @@ const BlogTab: React.FC = () => {
         </div>
         {data.people.map((x) => (
           <div
+            role="button"
+            tabIndex={0}
             key={x.id}
             onClick={() => setPersonId(x.id === personId ? null : x.id)}
             style={{
@@ -2541,7 +2554,13 @@ const LogTab: React.FC = () => {
     <>
       <div style={{ ...row, marginBottom: 8 }}>
         <span style={{ flex: 1 }}>Every upload and download (last 500). Refreshes every 10 seconds.</span>
-        <input style={input} placeholder="Filter: name, file, space..." value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input
+          aria-label="Filter"
+          style={input}
+          placeholder="Filter: name, file, space..."
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
         <button style={button} onClick={load}>
           Refresh
         </button>

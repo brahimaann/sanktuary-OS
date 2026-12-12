@@ -343,9 +343,9 @@ export const MyProjects: React.FC<{ you: string; open: (w: Where) => void }> = (
 
   const state = (p: Mine) =>
     p.lock?.user === you
-      ? `🔒 You have it checked out (since ${when(p.lock.at)})`
+      ? `Checked out by you (since ${when(p.lock.at)})`
       : p.turn?.user === you
-        ? `⭐ Your turn: check it out by ${when(p.turn.until)}`
+        ? `Your turn: check it out by ${when(p.turn.until)}`
         : p.queue.includes(you)
           ? `In the queue: #${p.queue.indexOf(you) + 1}`
           : p.lock

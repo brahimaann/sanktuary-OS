@@ -142,7 +142,7 @@ const OutreachApp: React.FC = () => {
               <span style={{ background: STATUS_COLORS[c.status] || '#808080', color: '#fff', padding: '0 5px', fontSize: 10 }}>
                 {c.status}
               </span>
-              <b style={{ cursor: 'default' }} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+              <b role="button" tabIndex={0} style={{ cursor: 'default' }} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
                 {c.name || c.outlet}
               </b>
               {c.name && c.outlet && <span style={{ color: '#444' }}>{c.outlet}</span>}

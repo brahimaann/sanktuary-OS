@@ -180,6 +180,8 @@ export const InternetExplorer: React.FC<InternetExplorerProps> = ({ src = DEFAUL
         {/* Favorites with dropdown */}
         <div style={{ position: 'relative' }}>
           <span
+            role="button"
+            tabIndex={0}
             style={{
               ...menuItem,
               background: showFavMenu ? '#000' : 'transparent',
@@ -197,6 +199,8 @@ export const InternetExplorer: React.FC<InternetExplorerProps> = ({ src = DEFAUL
               <div style={favHeader}>★ Bookmarks</div>
               {FAVORITES.map((fav) => (
                 <div
+                  role="button"
+                  tabIndex={0}
                   key={fav.url}
                   style={favItem}
                   onMouseEnter={(e) => ((e.currentTarget.style.background = '#000'), (e.currentTarget.style.color = '#fff'))}
@@ -307,6 +311,8 @@ export const InternetExplorer: React.FC<InternetExplorerProps> = ({ src = DEFAUL
             <div style={favSidebarList}>
               {FAVORITES.map((fav) => (
                 <div
+                  role="button"
+                  tabIndex={0}
                   key={fav.url}
                   style={favSidebarItem}
                   onMouseEnter={(e) => {

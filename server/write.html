@@ -281,7 +281,7 @@
                   : ''
               }</span>
             Title <input id="title" value="${esc(p.title)}" ${dis} />
-            Preface <input id="preface" value="${esc(p.preface || '')}" maxlength="300" placeholder="One line that makes people want to read it. Shared links show this." ${dis} />
+            Preface <input aria-label="Preface" id="preface" value="${esc(p.preface || '')}" maxlength="300" placeholder="One line that makes people want to read it. Shared links show this." ${dis} />
             Byline <input id="author" value="${esc(p.author)}" ${dis} />
             Cover <span class="row">${p.image ? `<img class="cover" src="${esc(p.image)}" alt="">` : 'none'}
               <label class="btn">Choose picture...<input id="cover" type="file" accept="image/*" hidden ${dis} /></label></span>
@@ -299,7 +299,7 @@
             ${p.kind === 'profile' ? `<button class="btn" id="questions" ${dis}>Add the profile questions</button>` : ''}
             <span class="hint">Leave a blank line between paragraphs. Photos go where the cursor is.</span>
           </div>
-          <textarea id="body" ${dis} placeholder="Write here.">${esc(p.body)}</textarea>
+          <textarea aria-label="Story text" id="body" ${dis} placeholder="Write here.">${esc(p.body)}</textarea>
           ${
             locked
               ? ''

@@ -42,7 +42,7 @@ const KINDS: [keyof Note | 'turn', string, string][] = [
 
 /** The S's hello after the loader: the member's name and what changed since they were last here. */
 export const helloLine = (name: string, since: string, notes: object[]) => {
-  if (!since) return `Welcome in, ${name}.`;
+  if (!since) return `You're in, ${name}.`;
   const fresh = (notes as Record<string, unknown>[]).filter((n) => String(n.at) > since);
   const parts = KINDS.map(([k, one, many]) => {
     const c = fresh.filter((n) => n[k] && (k === 'turn' || !n.turn)).length;
@@ -50,9 +50,9 @@ export const helloLine = (name: string, since: string, notes: object[]) => {
   }).filter(Boolean);
   const other = fresh.length - fresh.filter((n) => KINDS.some(([k]) => n[k])).length;
   if (other) parts.push(`${other} other update${other === 1 ? '' : 's'}`);
-  if (!parts.length) return `Welcome back, ${name}. All quiet since you were here.`;
+  if (!parts.length) return `${name}, all quiet since your last check-in.`;
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
-  return `Welcome back, ${name}. ${list} since you were here.`;
+  return `Briefing for ${name}: ${list} since your last check-in.`;
 };
 const MESSAGES = 'sk_notif_messages';
 const read = <T,>(k: string, d: T): T => {
@@ -259,11 +259,21 @@ export const NotificationTray: React.FC = () => {
         >
           {!open &&
             toasts.map((n) => (
-              <div key={n.id} className="sk-toast" style={{ ...win, width: 260, pointerEvents: 'auto' }} onClick={() => go(n)}>
+              <div
+                role="button"
+                tabIndex={0}
+                key={n.id}
+                className="sk-toast"
+                style={{ ...win, width: 260, pointerEvents: 'auto' }}
+                onClick={() => go(n)}
+              >
                 <div className="sk-toast-title" style={titleBar}>
                   <RetroIcon name={n.channel ? 'chat' : 'bell'} size={12} />
                   <span style={{ flex: 1 }}>{n.title}</span>
                   <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Dismiss"
                     onClick={(e) => {
                       e.stopPropagation();
                       setToasts((t) => t.filter((x) => x.id !== n.id));
@@ -300,7 +310,13 @@ export const NotificationTray: React.FC = () => {
               <div style={titleBar}>
                 <RetroIcon name="bell" size={12} />
                 <span style={{ flex: 1 }}>Notifications</span>
-                <span onClick={() => setOpen(false)} style={{ cursor: 'pointer', padding: '0 3px' }}>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Close"
+                  onClick={() => setOpen(false)}
+                  style={{ cursor: 'pointer', padding: '0 3px' }}
+                >
                   ×
                 </span>
               </div>
@@ -312,6 +328,8 @@ export const NotificationTray: React.FC = () => {
                 )}
                 {all.map((n) => (
                   <div
+                    role="button"
+                    tabIndex={0}
                     key={n.id}
                     onClick={() => (go(n), setOpen(false))}
                     style={{
