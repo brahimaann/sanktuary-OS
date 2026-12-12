@@ -177,7 +177,7 @@ export const App: React.FC = () => {
         content = <Network />;
         break;
       case 'admin':
-        content = <AdminPanel />;
+        content = <AdminPanel page={win.appProps?.page} />;
         break;
       case 'boards':
         content = <Boards kind={win.appProps?.kind} />;

@@ -5914,9 +5914,21 @@ async function stripeWebhook(req, res) {
 let shopDb = null;
 let shopSaved = Promise.resolve();
 const loadShop = async () => (shopDb ??= await readJson('shop.json', { products: {}, orders: {} }));
+const SHOP_IMAGE = /^\/api\/shop\/images\/[\w-]+\.webp$/;
+/** A product picture from a photo (an upload, or a file in a space): 1600 px WebP, returns its URL. */
+async function shopImage(file, id) {
+  const img = await imageInput(file, (await stat(file)).size).catch(() => fail(400, "That picture couldn't be read"));
+  await mkdir(join(DATA, 'shop', 'images'), { recursive: true });
+  await img
+    .rotate()
+    .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toFile(join(DATA, 'shop', 'images', `${id}.webp`));
+  return `/api/shop/images/${id}.webp`;
+}
 const saveShop = () => (shopSaved = shopSaved.then(() => saveJson('shop.json', shopDb)).catch(console.error));
 // What the shop sells; the storefront filters by these (labels live in store.html and the Admin Panel)
-const SHOP_CATEGORIES = ['merch', 'presets', 'vocal-chains', 'samples', 'software', 'courses', 'other'];
+const SHOP_CATEGORIES = ['merch', 'prints', 'books', 'presets', 'vocal-chains', 'samples', 'software', 'courses', 'other'];
 // Capsule drops: a product can go on sale at a set time (a countdown until then), belong to a named capsule, and
 // retire to The Vault (a public gallery of past pieces, not for sale) when it sells out or is retired by hand.
 // Checkout holds: an unpaid Stripe checkout holds its items for HOLD_MS (the session expires then), so a limited
@@ -5960,13 +5972,22 @@ const productView = (p, admin, db = shopDb) => {
     kind: p.kind,
     category: p.category || (p.kind === 'digital' ? 'other' : 'merch'),
     image: p.image,
+    images: p.images || [], // more pictures (a book's spreads, a print framed or on a wall)
+    sizes: p.sizes || null, // [{ label: '8×10', price: 35 }]: each size has its own price; buyers pick one
+    edition: p.edition || null, // a numbered limited edition of this many; each order gets its numbers
     soldOut: p.stock !== null && p.stock <= 0,
     left: admin || (left !== null && left <= 10) ? left : null, // "Only 3 left" (the public only sees it when it's low)
     dropAt: p.dropAt || null, // on sale from this moment (ISO); a countdown until then
     capsule: p.capsule || '',
     vault: !!p.vault || (p.stock !== null && p.stock <= 0), // in The Vault: shown, never sold
     ...(admin
-      ? { stock: p.stock, active: p.active, retired: !!p.vault, file: p.file ? { space: p.file.space, path: p.file.path } : null }
+      ? {
+          stock: p.stock,
+          sold: p.sold || 0,
+          active: p.active,
+          retired: !!p.vault,
+          file: p.file ? { space: p.file.space, path: p.file.path } : null,
+        }
       : {}),
   };
 };
@@ -5997,6 +6018,9 @@ async function shopApi(req, res, url) {
       qty: o.qty,
       amount: o.amount,
       kind: o.kind,
+      size: o.size || null,
+      numbers: o.numbers || null,
+      edition: o.edition || null,
       download: o.status !== 'Pending' ? dl : null,
     });
   }
@@ -6004,8 +6028,11 @@ async function shopApi(req, res, url) {
     const p =
       Object.values(db.products).find((x) => (x.id === a || x.slug === a) && x.active && !x.deleted) || fail(404, 'No such product');
     if (!stripeReady()) fail(503, "The shop isn't taking payments yet");
-    const asked = Math.max(1, Math.min(10, Math.floor(Number((await jsonBody(req)).qty) || 1)));
+    const body = await jsonBody(req);
+    const asked = Math.max(1, Math.min(10, Math.floor(Number(body.qty) || 1)));
     const qty = p.kind === 'digital' ? 1 : asked; // one download link per order
+    const size = p.sizes?.length ? p.sizes.find((x) => x.label === body.size) || fail(400, 'Pick a size') : null;
+    const price = size ? size.price : p.price;
     if (p.vault) fail(409, 'This piece is in The Vault: no longer for sale');
     if (p.dropAt && Date.parse(p.dropAt) > Date.now()) fail(409, `This drops ${new Date(p.dropAt).toUTCString()}`);
     // Holds can't be hoarded: 20 checkouts an hour per address, and one open checkout per address per item
@@ -6033,7 +6060,10 @@ async function shopApi(req, res, url) {
       title: p.title,
       kind: p.kind,
       qty,
-      amount: p.price * qty,
+      amount: price * qty,
+      ...(size ? { size: size.label } : {}),
+      // A print's full-size file, for whoever gets it printed (shown in Business > Orders)
+      ...(p.kind === 'physical' && p.file ? { printFile: { space: p.file.space, path: p.file.path } } : {}),
       status: 'Pending',
       created: new Date().toISOString(),
       who, // a hash of the buyer's address, only to limit open checkouts
@@ -6042,7 +6072,14 @@ async function shopApi(req, res, url) {
     const session = await stripe('/checkout/sessions', {
       mode: 'payment',
       line_items: {
-        0: { quantity: qty, price_data: { currency: 'usd', unit_amount: Math.round(p.price * 100), product_data: { name: p.title } } },
+        0: {
+          quantity: qty,
+          price_data: {
+            currency: 'usd',
+            unit_amount: Math.round(price * 100),
+            product_data: { name: (size ? `${p.title} (${size.label})` : p.title).slice(0, 200) },
+          },
+        },
       },
       ...(p.kind === 'physical' ? { shipping_address_collection: { allowed_countries: { 0: 'US', 1: 'CA' } } } : {}),
       success_url: `${siteOrigin(req)}/shop/thanks?session={CHECKOUT_SESSION_ID}`,
@@ -6074,13 +6111,7 @@ async function shopApi(req, res, url) {
     const id = randomUUID().slice(0, 12);
     const original = join(DATA, 'shop', 'images', `${id}-original${extname(name).toLowerCase()}`); // kept as uploaded
     await pipeline(req, createWriteStream(original));
-    const img = await imageInput(original, (await stat(original)).size).catch(() => fail(400, "That picture couldn't be read"));
-    await img
-      .rotate()
-      .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 82 })
-      .toFile(join(DATA, 'shop', 'images', `${id}.webp`));
-    return json(res, { url: `/api/shop/images/${id}.webp` });
+    return json(res, { url: await shopImage(original, id) });
   }
   if (a === 'admin' && req.method === 'GET')
     return json(
@@ -6112,7 +6143,31 @@ async function shopApi(req, res, url) {
           .trim()
           .slice(0, 60);
       if (input.vault !== undefined) p.vault = !!input.vault;
-      if (input.image !== undefined) p.image = input.image && /^\/api\/shop\/images\/[\w-]+\.webp$/.test(input.image) ? input.image : null;
+      if (input.image !== undefined) p.image = input.image && SHOP_IMAGE.test(input.image) ? input.image : null;
+      if (input.images !== undefined)
+        p.images = (Array.isArray(input.images) ? input.images : [])
+          .filter((x) => typeof x === 'string' && SHOP_IMAGE.test(x))
+          .slice(0, 12);
+      if (input.sizes !== undefined) {
+        const sizes = (Array.isArray(input.sizes) ? input.sizes : []).slice(0, 8).map((x) => ({
+          label:
+            String(x?.label ?? '')
+              .trim()
+              .slice(0, 40) || fail(400, 'Every size needs a name, like 8×10'),
+          price: Math.max(0.5, money(x?.price)),
+        }));
+        if (new Set(sizes.map((x) => x.label)).size !== sizes.length) fail(400, 'Two sizes have the same name');
+        p.sizes = sizes.length ? sizes : null;
+        if (p.sizes) p.price = Math.min(...p.sizes.map((x) => x.price)); // the "from" price on the shop's cards
+      }
+      if (input.edition !== undefined) {
+        // A numbered edition: stock becomes what's left of it, and each paid order gets the next numbers
+        const n = input.edition === null || input.edition === '' ? null : Math.floor(Number(input.edition));
+        if (n !== null && !(n >= 1 && n <= 10000)) fail(400, 'An edition is between 1 and 10000');
+        if (n !== null && n < (p.sold || 0)) fail(400, `${p.sold} are already sold`);
+        p.edition = n;
+        if (n !== null) p.stock = n - (p.sold || 0);
+      }
       if (input.file !== undefined) {
         // Digital product: remember where the file is on its drive, so the delivery link survives spaces changing
         if (!input.file) p.file = null;
@@ -6123,6 +6178,9 @@ async function shopApi(req, res, url) {
           const { abs } = locateIn(space, ref.path);
           const s = (await stat(abs).catch(() => null)) || fail(404, 'That file is gone');
           p.file = { ...ref, ...onDrive(space, abs), isDir: s.isDirectory() };
+          // A print made from a photo in Files or Darkroom: its picture comes from that file
+          if (!p.image && !s.isDirectory() && THUMBABLE.has(extname(abs).toLowerCase()))
+            p.image = await shopImage(abs, randomUUID().slice(0, 12)).catch(() => null);
         }
       }
     };
@@ -6195,6 +6253,10 @@ async function shopPaid(s) {
     shipTo: s.shipping_details?.name || null,
   };
   if (p && p.stock !== null) p.stock = Math.max(0, p.stock - o.qty);
+  if (p) {
+    if (p.edition) Object.assign(o, { edition: p.edition, numbers: Array.from({ length: o.qty }, (_, i) => (p.sold || 0) + i + 1) });
+    p.sold = (p.sold || 0) + o.qty;
+  }
   if (p?.kind === 'digital' && p.file) {
     const token = randomBytes(24).toString('base64url');
     (await loadLinks())[token] = {
@@ -6219,7 +6281,7 @@ async function shopPaid(s) {
   for (const a of cfg.admins)
     await notify(
       a,
-      `New order: ${o.qty} × ${o.title} ($${o.amount})${o.kind === 'physical' ? ' — ship it from Business > Orders' : ' (delivered automatically)'}.`,
+      `New order: ${o.qty} × ${o.title}${o.size ? ` (${o.size})` : ''}${o.numbers ? `, no. ${o.numbers.join(', ')} of ${o.edition}` : ''} ($${o.amount})${o.kind === 'physical' ? ' — ship it from Business > Orders' : ' (delivered automatically)'}.`,
       {},
     );
 }

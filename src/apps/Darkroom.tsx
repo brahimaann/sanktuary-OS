@@ -5,6 +5,8 @@ import SevenSegmentDisplay from '../components/SevenSegmentDisplay';
 import FilePicker, { FileRef } from '../components/FilePicker';
 import { isTouch, saveFilesToDevice, saveToDevice } from './fileTypes';
 import { uploadFiles } from '../utils/upload';
+import { useMe } from '../utils/api';
+import { dialog } from '../utils/dialog';
 import { drawText, TEXT_STYLES, TextOverlayItem, TextStyle } from '../utils/captions';
 import {
   buildFx,
@@ -821,8 +823,27 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
       setStatus(done === 'shared' ? `Sent ${outName} (choose Save Image to put it in Photos).` : `Exported ${outName} at full resolution.`);
   };
 
+  const { me } = useMe();
+  /** Exports the edit to this folder, then makes a hidden Shop draft with it as the picture and the print file. */
+  const sellAsPrint = async () => {
+    const name = (await dialog.prompt('Name of the print:', title.replace(/\.[^.]+$/, ''), { title: 'Sell as print' }))?.trim();
+    if (!name || !(await saveToFolder())) return;
+    try {
+      const res = await fetch('/api/shop/products', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await getToken()}` },
+        body: JSON.stringify({ title: name, category: 'prints', file: { space: app, path: [...dir, outName].join('/') } }),
+      });
+      if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+      dialog.done('Draft made');
+      setStatus(`"${name}" is a hidden draft in Admin Panel > Shop & pool: add its sizes and put it on sale.`);
+    } catch (e) {
+      setStatus(`Couldn't make the Shop draft: ${(e as Error).message}`);
+    }
+  };
+
   const saveToFolder = async () => {
-    if (!app) return;
+    if (!app) return false;
     setStatus('Exporting to folder...');
     try {
       const body = await toJpeg();
@@ -834,8 +855,10 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
       });
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
       setStatus(`Exported "${outName}" to ${dir.join('/') || 'Root'}.`);
+      return true;
     } catch (e) {
       setStatus(`Failed to export: ${(e as Error).message}`);
+      return false;
     }
   };
 
@@ -963,6 +986,16 @@ const Darkroom: React.FC<Props> = ({ app, dir = [], name, onRaw }) => {
         {app && (
           <button style={button} disabled={!source} onClick={saveToFolder}>
             Export to Folder
+          </button>
+        )}
+        {app && me?.admin && (
+          <button
+            style={button}
+            disabled={!source}
+            onClick={sellAsPrint}
+            title="Exports this edit here and makes a hidden Shop draft from it"
+          >
+            Sell as print
           </button>
         )}
         <span style={{ marginLeft: 6, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>

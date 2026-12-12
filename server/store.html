@@ -206,8 +206,36 @@
       .card img {
         border-bottom: 2px solid var(--ink);
       }
+      /* View all: black and white, except the row in the middle of the screen, in slightly lifted colour */
+      .grid.spot .card img {
+        filter: grayscale(calc(1 - var(--c, 0))) saturate(calc(1 + var(--c, 0) * 0.15));
+        transition: filter 0.25s linear;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .grid.spot .card img {
+          transition: none;
+        }
+      }
       .product img {
         border: 2px solid var(--ink);
+        object-fit: contain; /* a print or a book spread is shown whole, never cropped */
+      }
+      /* More pictures under the main one (a book's spreads): tap one to show it big */
+      .product .thumbs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+      }
+      .product .thumbs img {
+        width: 56px;
+        aspect-ratio: 1;
+        object-fit: cover;
+        cursor: pointer;
+      }
+      .product .thumbs img.on {
+        outline: 3px solid var(--signal);
+        outline-offset: -3px;
       }
       .card .t {
         padding: 8px;
@@ -241,6 +269,119 @@
       }
       .foot a {
         color: var(--ink);
+      }
+      /* Shop front: a plain page, a wordmark and one loud row of tall strips (one per piece); no window around it */
+      body.front {
+        background: var(--paper);
+        padding: 0;
+      }
+      body.front .wrap {
+        width: 100%;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      body.front .win {
+        border: 0;
+        box-shadow: none;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      body.front .title,
+      body.front .foot {
+        display: none;
+      }
+      body.front .body {
+        flex: 1;
+        padding: 40px 16px 20px;
+        align-items: center;
+        gap: 0;
+      }
+      /* The pixel wordmark (Brahima's handwritten logo), big and black */
+      .mark img {
+        display: block;
+        width: min(260px, 70vw);
+        image-rendering: pixelated;
+      }
+      .clock {
+        font:
+          13px/1 'Courier New',
+          monospace;
+        margin-top: 14px;
+      }
+      .strips {
+        margin: auto 0;
+        width: min(700px, 100%);
+        display: flex;
+        gap: 2px;
+        overflow-x: auto;
+        padding-bottom: 6px;
+        scrollbar-color: var(--ink) var(--paper);
+      }
+      .strips a {
+        flex: 1 0 50px;
+        height: min(370px, 55vh);
+        position: relative;
+        border: 2px solid var(--ink);
+        background: var(--dots), var(--paper);
+        color: var(--ink);
+        text-decoration: none;
+        overflow: hidden;
+      }
+      .strips img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .strips a:hover img {
+        filter: invert(1);
+      }
+      .strips a:hover {
+        outline: 3px solid var(--signal);
+        outline-offset: -3px;
+      }
+      /* A piece with no picture: its name, written down the strip */
+      .strips .name {
+        position: absolute;
+        inset: 6px 0;
+        writing-mode: vertical-rl;
+        font: 700 16px var(--pixel);
+        display: flex;
+        align-items: center;
+      }
+      .strips .tag {
+        position: absolute;
+        top: 0;
+        right: 0;
+        background: var(--ink);
+        color: var(--paper);
+        font: 10px var(--label);
+        padding: 2px 4px;
+      }
+      .front-foot {
+        width: min(700px, 100%);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        font:
+          13px 'Courier New',
+          monospace;
+        margin-top: 24px;
+      }
+      .front-foot a {
+        color: var(--ink);
+        text-decoration: none;
+        margin-right: 14px;
+      }
+      .front-foot a:last-child {
+        margin-right: 0;
+      }
+      .front-foot a:hover,
+      .front-foot b {
+        text-decoration: underline;
       }
     </style>
   </head>
@@ -344,6 +485,8 @@
         // Filter chips for the categories that have something in them (?c=presets)
         const CATS = {
           merch: 'Merch',
+          prints: 'Prints',
+          books: 'Books',
           presets: 'Presets',
           'vocal-chains': 'Vocal chains',
           samples: 'Sample packs',
@@ -354,13 +497,19 @@
         const c = new URLSearchParams(location.search).get('c');
         const vault = s.products.filter((p) => p.vault);
         if (c === 'vault') return showVault(vault);
+        if (!c)
+          return front(
+            s.products.filter((p) => !p.vault),
+            CATS,
+            vault.length,
+          );
         const selling = s.products.filter((p) => !p.vault);
         const used = Object.keys(CATS).filter((k) => selling.some((p) => p.category === k));
         const shown = selling.filter((p) => !CATS[c] || p.category === c);
         const chips =
           used.length > 1
             ? `<div class="row" style="margin-bottom:8px;flex-wrap:wrap">${[['', 'All'], ...used.map((k) => [k, CATS[k]])]
-                .map(([k, l]) => `<a class="btn${(CATS[c] ? c : '') === k ? ' on' : ''}" href="/shop${k ? '?c=' + k : ''}">${esc(l)}</a>`)
+                .map(([k, l]) => `<a class="btn${(CATS[c] ? c : '') === k ? ' on' : ''}" href="/shop?c=${k || 'all'}">${esc(l)}</a>`)
                 .join('')}</div>`
             : '';
         // Upcoming drops first (soonest first), then everything on sale
@@ -370,9 +519,65 @@
           : '';
         app.innerHTML =
           (shown.length
-            ? `${chips}<div class="grid">${shown.map((p) => card(p, CATS)).join('')}</div>`
+            ? `${chips}<div class="grid spot">${shown.map((p) => card(p, CATS)).join('')}</div>`
             : '<div class="inset">Nothing for sale right now. Check back soon.</div>') + vaultLink;
         tick();
+        spotlight();
+      }
+      // The shop's front page: wordmark, Minneapolis time, one row of tall strips, plain links (?c=all is the grid)
+      function front(selling, CATS, vaulted) {
+        title('Shop');
+        document.body.classList.add('front');
+        const used = Object.keys(CATS).filter((k) => selling.some((p) => p.category === k));
+        selling.sort((a, b) => Number(!upcoming(a)) - Number(!upcoming(b)));
+        app.innerHTML = `<a class="mark" href="/shop"><img src="/icons/sanktuary-wordmark.svg" alt="Sanktuary" /></a><div class="clock" id="clock"></div>
+          ${
+            selling.length
+              ? `<div class="strips">${selling
+                  .map(
+                    (p) =>
+                      `<a href="/shop/${esc(p.slug)}" title="${esc(p.title)}" aria-label="${esc(p.title)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="name">${esc(p.title)}</span>`}${upcoming(p) ? '<span class="tag">soon</span>' : p.soldOut ? '' : p.left !== null && p.left <= 10 ? '<span class="tag">last</span>' : ''}</a>`,
+                  )
+                  .join('')}</div>`
+              : '<div class="strips" style="justify-content:center;align-items:center;min-height:200px">Nothing for sale right now. Check back soon.</div>'
+          }
+          <div class="front-foot"><span><b>shop</b> <a href="/shop?c=all" style="margin-left:14px">view all</a></span>
+          <span>${used
+            .filter((k) => k !== 'merch')
+            .map((k) => `<a href="/shop?c=${k}">${esc(CATS[k].toLowerCase())}</a>`)
+            .join(
+              '',
+            )}${vaulted ? '<a href="/shop?c=vault">the vault</a>' : ''}<a href="/cities">cities</a><a href="/">enter sanktuary</a></span></div>`;
+        const clock = document.getElementById('clock');
+        const show = () => {
+          const d = new Date();
+          const day = d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: '2-digit', day: '2-digit', year: 'numeric' });
+          const t = d.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit' });
+          clock.textContent = `${day} ${t.replace(' ', '').toLowerCase()} MSP`;
+        };
+        show();
+        setInterval(show, 10_000);
+      }
+      // Colour fades in as a card's middle nears the middle of the screen (--c, 0 to 1), fully on only right at it
+      function spotlight() {
+        const cards = [...document.querySelectorAll('.grid.spot .card')];
+        if (!cards.length) return;
+        let raf = 0;
+        const light = () => {
+          raf = 0;
+          const mid = innerHeight / 2;
+          const reach = innerHeight * 0.28;
+          for (const c of cards) {
+            const r = c.getBoundingClientRect();
+            const x = Math.max(0, 1 - Math.abs((r.top + r.bottom) / 2 - mid) / reach);
+            c.style.setProperty('--c', (x * x * (3 - 2 * x)).toFixed(3));
+          }
+        };
+        const soon = () => (raf ||= requestAnimationFrame(light));
+        addEventListener('scroll', soon, { passive: true });
+        addEventListener('resize', soon);
+        document.querySelectorAll('.grid.spot img').forEach((i) => i.addEventListener('load', soon));
+        light();
       }
       // A drop that hasn't opened yet
       const upcoming = (p) => p.dropAt && Date.parse(p.dropAt) > Date.now();
@@ -402,7 +607,8 @@
         CATS,
       ) => `<a class="card" href="/shop/${esc(p.slug)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : ''}
         <div class="t">${p.capsule ? `<div class="muted" style="font-size:11px">${esc(p.capsule)}</div>` : ''}<b>${esc(p.title)}</b>
-        <div class="muted">${usd(p.price)} · ${p.kind === 'digital' ? esc(CATS[p.category] || 'Digital') + ' · download' : 'shipped'}</div>
+        <div class="muted">${p.sizes ? 'from ' : ''}${usd(p.price)} · ${p.kind === 'digital' ? esc(CATS[p.category] || 'Digital') + ' · download' : p.category !== 'merch' && CATS[p.category] ? esc(CATS[p.category]) + ' · shipped' : 'shipped'}</div>
+        ${p.edition ? `<div class="muted">Edition of ${p.edition}</div>` : ''}
         ${upcoming(p) ? `<div style="font-weight:700" data-drop="${esc(p.dropAt)}"></div>` : p.left !== null && p.left <= 10 ? `<div class="err">${p.left ? `Only ${p.left} left` : 'All in checkouts right now'}</div>` : ''}</div></a>`;
       // The Vault: everything sold out or retired, as a gallery (not for sale)
       function showVault(vault) {
@@ -421,8 +627,11 @@
         const p = s.products.find((x) => x.slug === slug);
         if (!p) return fail(new Error('This item is not available.'));
         title(p.title);
-        app.innerHTML = `<div class="inset product">${p.image ? `<img src="${esc(p.image)}" alt="">` : '<div></div>'}
-          <div>${p.capsule ? `<div class="muted">${esc(p.capsule)}</div>` : ''}<h1>${esc(p.title)}</h1><div class="big-number" style="margin:8px 0">${usd(p.price)}</div>
+        const pics = [p.image, ...p.images].filter(Boolean);
+        const sizes = p.sizes || [];
+        app.innerHTML = `<div class="inset product">${pics.length ? `<div><img id="pic" src="${esc(pics[0])}" alt="">${pics.length > 1 ? `<div class="thumbs">${pics.map((u, i) => `<img src="${esc(u)}" alt="Picture ${i + 1}" data-pic="${esc(u)}"${i ? '' : ' class="on"'}>`).join('')}</div>` : ''}</div>` : '<div></div>'}
+          <div>${p.capsule ? `<div class="muted">${esc(p.capsule)}</div>` : ''}<h1>${esc(p.title)}</h1><div class="big-number" style="margin:8px 0" id="price">${usd(sizes.length ? sizes[0].price : p.price)}</div>
+          ${p.edition ? `<div style="margin-bottom:6px"><b>Numbered edition of ${p.edition}.</b> <span class="muted">Each one is numbered by hand, in order of purchase.</span></div>` : ''}
           <div class="muted">${p.kind === 'digital' ? 'Digital: you get a private download link right after paying.' : 'Shipped to the US and Canada. Stripe asks for your address.'}</div>
           ${p.description ? `<p>${para(p.description)}</p>` : ''}
           ${
@@ -434,10 +643,26 @@
                   ? '<div class="note">All that are left are in other people\'s checkouts. Try again in half an hour.</div>'
                   : !s.payments
                     ? '<div class="note">The shop opens for orders soon.</div>'
-                    : `<div class="row" style="margin-top:12px">${p.kind === 'physical' ? 'Qty <input id="qty" type="number" min="1" max="10" value="1" style="width:60px">' : ''}
+                    : `${sizes.length ? `<div class="row" style="margin-top:12px">Size ${sizes.map((x, i) => `<button class="btn${i ? '' : ' on'}" data-size="${esc(x.label)}" data-price="${x.price}">${esc(x.label)}</button>`).join('')}</div>` : ''}<div class="row" style="margin-top:12px">${p.kind === 'physical' ? 'Qty <input id="qty" type="number" min="1" max="10" value="1" style="width:60px">' : ''}
                   <button class="btn big" id="buy">Buy</button></div>${p.left !== null && p.left <= 10 ? `<div class="err" style="margin-top:6px">Only ${p.left} left</div>` : ''}<div class="muted" style="margin-top:6px">Card details go to Stripe, never to us.</div><div class="err" id="e"></div>`
-          }</div></div><div><a class="btn" href="/shop">&larr; All items</a></div>`;
+          }</div></div><div><a class="btn" href="/shop?c=all">&larr; All items</a></div>`;
         tick();
+        document.querySelectorAll('[data-pic]').forEach(
+          (t) =>
+            (t.onclick = () => {
+              document.getElementById('pic').src = t.dataset.pic;
+              document.querySelectorAll('[data-pic]').forEach((x) => x.classList.toggle('on', x === t));
+            }),
+        );
+        let size = sizes[0]?.label;
+        document.querySelectorAll('[data-size]').forEach(
+          (b) =>
+            (b.onclick = () => {
+              size = b.dataset.size;
+              document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('on', x === b));
+              document.getElementById('price').textContent = usd(b.dataset.price);
+            }),
+        );
         const buy = document.getElementById('buy');
         if (buy)
           buy.onclick = async () => {
@@ -445,7 +670,7 @@
             try {
               const r = await get(`/api/shop/${encodeURIComponent(p.slug)}/buy`, {
                 method: 'POST',
-                body: JSON.stringify({ qty: document.getElementById('qty')?.value || 1 }),
+                body: JSON.stringify({ qty: document.getElementById('qty')?.value || 1, size }),
               });
               location.href = r.url;
             } catch (e) {
@@ -472,7 +697,8 @@
             <p>${o.qty} × <b>${esc(o.title)}</b>: the last ones went to buyers who finished checkout first.
             ${o.status === 'Refunded' ? 'Your payment has been refunded.' : 'You will be refunded in full; Stripe emails you when it goes through.'}</p></div>
             <div><a class="btn" href="/shop">Back to the shop</a></div>`);
-        app.innerHTML = `<div class="inset"><h1>Thank you!</h1><p>${o.qty} × <b>${esc(o.title)}</b> · ${usd(o.amount)}</p>
+        app.innerHTML = `<div class="inset"><h1>Thank you!</h1><p>${o.qty} × <b>${esc(o.title)}</b>${o.size ? ` (${esc(o.size)})` : ''} · ${usd(o.amount)}</p>
+          ${o.numbers ? `<p>Your print${o.numbers.length > 1 ? 's are' : ' is'} <b>no. ${o.numbers.join(', ')}</b> of ${o.edition}.</p>` : ''}
           ${
             o.download
               ? `<p><a class="btn big" href="${esc(o.download.url)}">Download your files</a></p><p class="muted">This link is yours for 7 days (until ${new Date(o.download.expires).toLocaleDateString()}). Bookmark it or download now.</p>`

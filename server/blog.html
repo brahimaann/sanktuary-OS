@@ -885,12 +885,8 @@
         object-fit: cover;
         /* Black and white until the tile reaches the row across the middle of the screen, which shows in soft colour.
            The story itself shows its pictures in full colour */
-        filter: grayscale(1);
-        transition: filter 0.5s;
-      }
-      .tile.live .pic img,
-      .bento .face.live img {
-        filter: saturate(0.8);
+        filter: grayscale(calc(1 - var(--c, 0))) saturate(calc(1 + var(--c, 0) * 0.15));
+        transition: filter 0.25s linear;
       }
       .tile .pic .chip {
         position: absolute;
@@ -973,8 +969,8 @@
       .bento .face .blank {
         border: 2px solid var(--ink);
         background: var(--dots), var(--paper);
-        filter: grayscale(1);
-        transition: filter 0.5s;
+        filter: grayscale(calc(1 - var(--c, 0))) saturate(calc(1 + var(--c, 0) * 0.15));
+        transition: filter 0.25s linear;
       }
       .bento .face:hover {
         transform: none;
@@ -1115,11 +1111,30 @@
           .replace(',', '')
           .replace(/ ([AP])M/, (_, m) => m.toLowerCase() + 'm') + ' MSP';
       setInterval(() => document.querySelector('.stamp')?.replaceChildren(stamp()), 20_000);
-      // The row across the middle of the screen (a band at its centre) gets .live
-      const centre = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('live', e.isIntersecting)), {
-        root: document,
-        rootMargin: '-45% 0px -45% 0px',
-      });
+      // Colour fades in as a piece's middle nears the middle of the screen (--c, 0 to 1), fully on only right at it
+      const centre = (() => {
+        const els = new Set();
+        let raf = 0;
+        const light = () => {
+          raf = 0;
+          const mid = innerHeight / 2;
+          const reach = innerHeight * 0.28;
+          for (const el of els) {
+            if (!el.isConnected) {
+              els.delete(el);
+              continue;
+            }
+            const r = el.getBoundingClientRect();
+            const c = Math.max(0, 1 - Math.abs((r.top + r.bottom) / 2 - mid) / reach);
+            el.style.setProperty('--c', (c * c * (3 - 2 * c)).toFixed(3));
+          }
+        };
+        const soon = () => (raf ||= requestAnimationFrame(light));
+        addEventListener('scroll', soon, { passive: true, capture: true });
+        addEventListener('resize', soon);
+        addEventListener('load', soon, true); // a picture loading moves things
+        return { observe: (el) => (els.add(el), soon()) };
+      })();
       function bento(heart) {
         const [lead, ...rest] = heart;
         const latest = (line) => all.find((p) => p.line === line);

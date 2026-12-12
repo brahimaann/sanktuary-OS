@@ -101,10 +101,10 @@ const GROUPS: Record<string, Page[]> = {
 const CONFIG_PAGES: Page[] = ['Storage', 'Members'];
 
 /** Admin panel: server health, which drives are connected, who can reach what, members, backups. */
-const AdminPanel: React.FC = () => {
+const AdminPanel: React.FC<{ page?: Page }> = ({ page: openAt }) => {
   const { isLoaded, isSignedIn } = useAuth();
   const api = useApi();
-  const [view, setView] = useState<Page>('Server');
+  const [view, setView] = useState<Page>(openAt || 'Server');
   const shows = (t: Tab) => PAGES[view].includes(t);
   const [state, setState] = useState<State | null>(null);
   const [draft, setDraft] = useState<Config | null>(null);
@@ -776,6 +776,10 @@ type Product = {
   kind: 'physical' | 'digital';
   category: string;
   image: string | null;
+  images: string[];
+  sizes: { label: string; price: number }[] | null;
+  edition: number | null;
+  sold: number;
   stock: number | null;
   active: boolean;
   soldOut: boolean;
@@ -1278,8 +1282,8 @@ const ShopTab: React.FC = () => {
             onClick={() => setOpenProduct(p.id === openProduct ? null : p.id)}
             style={{ ...pickRow, background: p.id === openProduct ? '#000' : '#fff', color: p.id === openProduct ? '#fff' : '#000' }}
           >
-            <b>{p.title}</b> · {usd(p.price)} · {p.kind} · {p.stock === null ? 'unlimited' : `${p.stock} left`} ·{' '}
-            {p.active ? 'on sale' : 'hidden'}
+            <b>{p.title}</b> · {p.sizes ? 'from ' : ''}
+            {usd(p.price)} · {p.kind} · {p.stock === null ? 'unlimited' : `${p.stock} left`} · {p.active ? 'on sale' : 'hidden'}
           </div>
         ))}
         {product && (
@@ -1305,8 +1309,31 @@ const ShopTab: React.FC = () => {
               step="0.01"
               defaultValue={product.price}
               onBlur={(e) => Number(e.target.value) !== product.price && patchProduct(product.id, { price: e.target.value })}
+              disabled={!!product.sizes}
+              title={product.sizes ? 'Set by the sizes below (the cheapest)' : undefined}
             />
-            Kind
+            Sizes
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <textarea
+                style={{ ...input, resize: 'vertical', width: 220 }}
+                rows={3}
+                key={`s-${JSON.stringify(product.sizes)}`}
+                placeholder={'8×10 = 35\n11×14 = 55'}
+                defaultValue={(product.sizes || []).map((x) => `${x.label} = ${x.price}`).join('\n')}
+                onBlur={(e) => {
+                  const sizes = e.target.value
+                    .split('\n')
+                    .map((l) => l.trim())
+                    .filter(Boolean)
+                    .map((l) => {
+                      const m = l.match(/^(.*?)\s*[=:]\s*\$?\s*([\d.]+)$/);
+                      return m ? { label: m[1], price: Number(m[2]) } : { label: l, price: product.price };
+                    });
+                  if (JSON.stringify(sizes) !== JSON.stringify(product.sizes || [])) patchProduct(product.id, { sizes });
+                }}
+              />
+              <span style={{ color: '#555' }}>one per line, size = price; empty = one price. Buyers pick one.</span>
+            </span>
             <select
               style={{ ...input, width: 200 }}
               value={product.kind}
@@ -1322,6 +1349,8 @@ const ShopTab: React.FC = () => {
               onChange={(e) => patchProduct(product.id, { category: e.target.value })}
             >
               <option value="merch">Merch</option>
+              <option value="prints">Prints (photos, artwork)</option>
+              <option value="books">Books &amp; zines</option>
               <option value="presets">Presets (Photoshop, Lightroom...)</option>
               <option value="vocal-chains">Vocal chains</option>
               <option value="samples">Sample packs</option>
@@ -1337,7 +1366,27 @@ const ShopTab: React.FC = () => {
               placeholder="unlimited"
               defaultValue={product.stock ?? ''}
               onBlur={(e) => patchProduct(product.id, { stock: e.target.value === '' ? null : e.target.value })}
+              disabled={!!product.edition}
+              title={product.edition ? 'Set by the edition: what is left of it' : undefined}
             />
+            Edition
+            <span style={row}>
+              <input
+                style={{ ...input, width: 110 }}
+                type="number"
+                min={1}
+                placeholder="not numbered"
+                key={`e-${product.edition}`}
+                defaultValue={product.edition ?? ''}
+                onBlur={(e) =>
+                  (e.target.value === '' ? null : Number(e.target.value)) !== product.edition &&
+                  patchProduct(product.id, { edition: e.target.value === '' ? null : e.target.value })
+                }
+              />
+              <span style={{ color: '#555' }}>
+                a numbered limited edition of this many; orders show each buyer's numbers{product.sold ? ` (${product.sold} sold)` : ''}
+              </span>
+            </span>
             Drops at
             <span style={row}>
               <input
@@ -1385,11 +1434,60 @@ const ShopTab: React.FC = () => {
                 />
               </label>
             </span>
+            More pictures
+            <span style={row}>
+              {product.images.map((u) => (
+                <img
+                  key={u}
+                  src={u}
+                  alt=""
+                  title="Click to remove"
+                  style={{ height: 48, border: '1px solid #808080', cursor: 'pointer' }}
+                  onClick={() => patchProduct(product.id, { images: product.images.filter((x) => x !== u) })}
+                />
+              ))}
+              <label style={{ ...button, display: 'inline-block' }} title="A book's spreads, a print framed or on a wall...">
+                Add pictures...
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  hidden
+                  onChange={async (e) => {
+                    const fs = [...(e.target.files || [])];
+                    e.target.value = '';
+                    try {
+                      const urls = [];
+                      for (const f of fs)
+                        urls.push((await api(`/api/shop/images?name=${encodeURIComponent(f.name)}`, { method: 'PUT', body: f })).url);
+                      if (urls.length) patchProduct(product.id, { images: [...product.images, ...urls] });
+                    } catch (err) {
+                      setMsg((err as Error).message);
+                    }
+                  }}
+                />
+              </label>
+            </span>
             {product.kind === 'digital' && (
               <>
                 Delivers
                 <span style={row}>
                   {product.file ? <b>{product.file.path}</b> : <span style={{ color: '#a00000' }}>pick the file or folder buyers get</span>}
+                  <button style={button} onClick={() => setPicking(true)}>
+                    Choose...
+                  </button>
+                </span>
+              </>
+            )}
+            {product.kind === 'physical' && ['prints', 'books'].includes(product.category) && (
+              <>
+                Print file
+                <span style={row}>
+                  {product.file ? (
+                    <b>{product.file.path}</b>
+                  ) : (
+                    <span style={{ color: '#555' }}>the full-size file to send to the printer</span>
+                  )}
                   <button style={button} onClick={() => setPicking(true)}>
                     Choose...
                   </button>
@@ -1426,7 +1524,7 @@ const ShopTab: React.FC = () => {
       {picking && product && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 100000 }}>
           <FilePicker
-            title="What do buyers download?"
+            title={product.kind === 'digital' ? 'What do buyers download?' : 'Which file gets printed?'}
             mode="file"
             onPick={(r) => {
               setPicking(false);
