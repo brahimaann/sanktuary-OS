@@ -288,14 +288,11 @@
         align-items: center;
         gap: 0;
       }
-      .mark {
-        background: var(--ink);
-        color: var(--paper);
-        font: 22px var(--label);
-        -webkit-font-smoothing: none;
-        padding: 8px 14px 6px;
-        text-decoration: none;
-        letter-spacing: 1px;
+      /* The pixel wordmark (Brahima's handwritten logo), big and black */
+      .mark img {
+        display: block;
+        width: min(260px, 70vw);
+        image-rendering: pixelated;
       }
       .clock {
         font:
@@ -522,7 +519,7 @@
         document.body.classList.add('front');
         const used = Object.keys(CATS).filter((k) => selling.some((p) => p.category === k));
         selling.sort((a, b) => Number(!upcoming(a)) - Number(!upcoming(b)));
-        app.innerHTML = `<a class="mark" href="/shop">SANKTUARY</a><div class="clock" id="clock"></div>
+        app.innerHTML = `<a class="mark" href="/shop"><img src="/icons/sanktuary-wordmark.svg" alt="Sanktuary" /></a><div class="clock" id="clock"></div>
           ${
             selling.length
               ? `<div class="strips">${selling
