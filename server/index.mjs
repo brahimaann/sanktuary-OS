@@ -7807,10 +7807,10 @@ function storyPage(req, res, url) {
   return pipeline(createReadStream(STORY_PAGE), res);
 }
 
-// ── /welcome: the landing page (Home, MRND, MHOTC, Events; Shop is /shop). Visitors see it full screen on the desktop. ──
+// ── /welcome: the landing page (Home, Prints at /prints, MRND, MHOTC, Events; Shop is /shop, CITIES is /cities). Visitors see it full screen on the desktop. ──
 const WELCOME_PAGE = new URL('./welcome.html', import.meta.url);
 function welcomePage(req, res, url) {
-  if (!/^\/welcome(\/(mrnd|mhotc|events))?\/?$/i.test(url.pathname)) fail(404, 'Not found');
+  if (!/^\/(welcome(\/(mrnd|mhotc|events|prints))?|prints)\/?$/i.test(url.pathname)) fail(404, 'Not found');
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-cache',
@@ -11695,6 +11695,7 @@ const routes = [
   ['/pool/', storePage],
   ['/shop', storePage],
   ['/welcome', welcomePage],
+  ['/prints', welcomePage],
   ['/cities', blogPage],
   ['/blog', blogPage],
   ['/write', writePage],

@@ -202,6 +202,7 @@ try {
   check('the link stops working', (await guest(`${view.url}/info`)).status === 410);
 
   check('the landing page and its tabs load', (await guest('/welcome')).status === 200 && (await guest('/welcome/mrnd')).status === 200);
+  check('the prints page loads', (await guest('/prints')).status === 200 && (await guest('/printsx')).status === 404);
   check('an unknown landing tab is a 404', (await guest('/welcome/nope')).status === 404);
 
   // ── Private plan: activity only visible to its people ──
