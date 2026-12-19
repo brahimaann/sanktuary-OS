@@ -6,7 +6,20 @@ import MoreMenu, { MenuHead, MenuItem } from '../components/MoreMenu';
 import { useWindowManager } from '../wm/manager';
 import { getCookie } from '../utils/cookies';
 import { useTeamLogin } from '../utils/teamLogin';
-import { FONT, button, extsOf, fileIcon, fileKind, shell, formatSize, hasThumb, isRaw, isTouch } from './fileTypes';
+import {
+  FONT,
+  button,
+  extsOf,
+  fetchForSave,
+  fileIcon,
+  fileKind,
+  shell,
+  formatSize,
+  hasThumb,
+  isRaw,
+  isTouch,
+  saveToDevice,
+} from './fileTypes';
 import { RANK, Rights, useApi, useMe } from '../utils/api';
 import { dialog } from '../utils/dialog';
 import { uploadFiles } from '../utils/upload';
@@ -443,6 +456,24 @@ const TeamFiles: React.FC<TeamFilesProps> = ({ app, name, initialPath }) => {
     const href = `${url([...path, e.name])}?${how}${purpose ? `&purpose=${purpose}` : ''}`;
     const plain = async () => {
       if (before && !(await before())) return;
+      // Phones: one file comes through the share sheet (Save Video / Save Image put it in Photos). The installed
+      // app on iPhone can't take a plain download.
+      if (isTouch && how === 'download') {
+        setBusy(true);
+        const started = Date.now();
+        try {
+          const blob = await fetchForSave(href, await getToken(), (done, total) =>
+            setXfer({ label: `Downloading ${name}`, done, total, started }),
+          );
+          setXfer(null);
+          setBusy(false);
+          if (blob) return void (await saveToDevice(blob, name));
+        } catch (err) {
+          setXfer(null);
+          setBusy(false);
+          return setStatus(`Download stopped: ${(err as Error).message}`);
+        }
+      }
       const a = document.createElement('a'); // the browser's own download (phones, Safari, Firefox)
       a.href = `${href}&t=${await getToken()}`;
       a.click();

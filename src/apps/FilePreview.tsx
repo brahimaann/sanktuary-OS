@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@clerk/react';
 import { useApi, useMe } from '../utils/api';
 import { fileUrl, shell, toolbar, button, statusBar } from './TeamFiles';
-import { fileIcon, fileKind, isTouch, lightAudio, lightImage, needsConversion, saveToDevice } from './fileTypes';
+import { fetchForSave, fileIcon, fileKind, formatSize, isTouch, lightAudio, lightImage, needsConversion, saveToDevice } from './fileTypes';
 import MediaControls from '../components/MediaControls';
 import RetroIcon from '../components/RetroIcon';
 import MoreMenu, { MenuHead, MenuItem } from '../components/MoreMenu';
@@ -128,7 +128,33 @@ const FilePreview: React.FC<FilePreviewProps> = ({ app, dir, name: initialName, 
     setAutoPlay(true);
     setShot(next);
   };
-  const download = () => window.open(`${src}&download`, '_blank');
+  // A fresh sign-in each time (the viewer's own one runs out after a minute), and no new tab: phones and the
+  // installed app lost downloads that way. Phones get the share sheet, whose Save Video puts a clip in Photos.
+  const [saving, setSaving] = useState('');
+  const download = async () => {
+    const at = `${fileUrl(app, [...dir, name])}?download${ver ? `&version=${encodeURIComponent(ver)}&name=${encodeURIComponent(name)}` : ''}`;
+    const t = await getToken();
+    if (isTouch && kind !== 'other') {
+      setSaving('Downloading...');
+      try {
+        const blob = await fetchForSave(at, t, (done, total) =>
+          setSaving(total ? `Downloading ${Math.round((done / total) * 100)}%` : `Downloading ${formatSize(done)}`),
+        );
+        if (blob) {
+          setSaving('');
+          await saveToDevice(blob, name);
+          return;
+        }
+      } catch (e) {
+        setSaving('');
+        return dialog.alert((e as Error).message || "Couldn't download it.", { icon: 'error' });
+      }
+      setSaving('');
+    }
+    const a = document.createElement('a');
+    a.href = `${at}&t=${t}`;
+    a.click();
+  };
   // Phones: swipe a picture sideways for the next / previous one
   const swipeX = useRef<number | null>(null);
   const seek = (t: number) => {
@@ -198,7 +224,7 @@ const FilePreview: React.FC<FilePreviewProps> = ({ app, dir, name: initialName, 
             <RetroIcon name="photo" size={16} />
           </button>
         ) : (
-          <button className="sk-tool" title="Download" aria-label="Download" disabled={!token} onClick={download}>
+          <button className="sk-tool" title="Download" aria-label="Download" disabled={!token || !!saving} onClick={download}>
             <RetroIcon name="download" size={16} />
           </button>
         )}
@@ -406,6 +432,7 @@ const FilePreview: React.FC<FilePreviewProps> = ({ app, dir, name: initialName, 
         {siblings.length > 1
           ? `${index + 1} of ${siblings.length} — ${kind === 'audio' ? 'N / P' : isTouch ? 'swipe' : 'arrow keys'} for the next one`
           : name}
+        {saving && ` · ${saving}`}
       </div>
     </div>
   );
