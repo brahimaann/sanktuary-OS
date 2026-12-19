@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { dialog } from '../utils/dialog';
 // Camera RAW: the server previews the JPEG inside (see RAW_PHOTO in server/index.mjs)
 const RAW = 'cr2 cr3 nef nrw arw srf sr2 dng raf orf rw2 pef srw 3fr erf kdc iiq';
 export const isRaw = (name: string) => RAW.split(' ').includes(name.split('.').pop()?.toLowerCase() || '');
@@ -94,16 +95,49 @@ export const button: CSSProperties = {
  * (a plain download on iPhone only opens the picture in a tab); computers get a normal download.
  * Returns what happened: 'shared' | 'cancelled' | 'downloaded'.
  */
+/** Phones save through the share sheet only up to this size: bigger files would fill the phone's memory first. */
+export const SHARE_LIMIT = 1.5 * 1024 ** 3;
+
+/**
+ * Fetches a file from the server with a fresh sign-in, reporting bytes as they arrive (for a progress bar),
+ * so a phone can hand it to the share sheet ("Save Video" puts a clip in Photos).
+ */
+export async function fetchForSave(url: string, token: string | null, onProgress?: (done: number, total: number) => void) {
+  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new Error((await res.text()) || `Download failed (${res.status})`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  if (total > SHARE_LIMIT) {
+    res.body?.cancel();
+    return null; // too big to hold in a phone's memory: the caller falls back to a plain download
+  }
+  const parts: Uint8Array[] = [];
+  const reader = res.body!.getReader();
+  let done = 0;
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    parts.push(chunk.value);
+    done += chunk.value.length;
+    onProgress?.(done, total);
+  }
+  return new Blob(parts as BlobPart[], { type: res.headers.get('content-type') || '' });
+}
+
 export const saveToDevice = (blob: Blob, name: string) => saveFilesToDevice([new File([blob], name, { type: blob.type })]);
 
 /** Several files at once (a carousel's slides): one share sheet ("Save N Images") on phones, downloads elsewhere. */
 export async function saveFilesToDevice(files: File[]) {
   if (isTouch && navigator.canShare?.({ files })) {
-    try {
-      await navigator.share({ files });
-      return 'shared';
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return 'cancelled'; // closed the share sheet: nothing else to do
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        await navigator.share({ files });
+        return 'shared';
+      } catch (e) {
+        const why = (e as Error).name;
+        if (why === 'AbortError') return 'cancelled'; // closed the share sheet: nothing else to do
+        // A long download uses up the tap that allowed the share sheet: one more tap opens it
+        if (why !== 'NotAllowedError' || tries) break;
+        const what = files.length > 1 ? `${files.length} files are` : `${files[0].name} is`;
+        if (!(await dialog.confirm(`${what} ready. Save to this phone?`, { ok: 'Save', cancel: 'Not now' }))) return 'cancelled';
+      }
     }
   }
   for (const f of files) {
