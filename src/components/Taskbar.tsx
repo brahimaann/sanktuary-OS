@@ -23,7 +23,6 @@ interface MenuItem {
 }
 const icon = (n: string) => `/images/icons/${n}`;
 const STUDIO_MENU: MenuItem[] = [
-  { id: 'new', label: 'New...', title: 'New', appType: 'new', icon: icon('file-32x32.png?v=2'), width: 460, height: 420, bold: true },
   {
     id: 'sanktuary-network',
     label: 'Team Files',
@@ -43,25 +42,10 @@ const STUDIO_MENU: MenuItem[] = [
     height: 620,
     props: { tab: 'music' },
   },
-  {
-    id: 'moodboards',
-    label: 'Moodboards',
-    title: 'Moodboards',
-    appType: 'boards',
-    icon: icon('paint-32x32.png?v=2'),
-    width: 560,
-    height: 420,
-  },
-  {
-    id: 'producer',
-    label: 'Foundry',
-    title: 'Foundry',
-    appType: 'producer',
-    icon: icon('convert-audio-32x32.png?v=2'),
-    width: 960,
-    height: 620,
-  },
 ];
+// Bare bones (2026-12-31): the Start menu extras (Notepad, Calculator, games, Paint...) are frozen, not deleted.
+const SHOW_EXTRAS = false;
+
 const VISITOR_MENU: MenuItem[] = [
   {
     id: 'welcome',
@@ -73,15 +57,6 @@ const VISITOR_MENU: MenuItem[] = [
     height: 560,
     bold: true,
     props: { tour: true },
-  },
-  {
-    id: 'producer',
-    label: 'Foundry',
-    title: 'Foundry',
-    appType: 'producer',
-    icon: icon('convert-audio-32x32.png?v=2'),
-    width: 960,
-    height: 620,
   },
   {
     id: 'profile-me',
@@ -375,6 +350,8 @@ export const Taskbar: React.FC = () => {
                 </button>
               </li>
             ))}
+            {SHOW_EXTRAS && (
+              <>
             <hr className="my-1 border-t border-gray-400 border-b border-white" />
             <li className="hover:bg-black hover:text-white group">
               <button
@@ -468,6 +445,8 @@ export const Taskbar: React.FC = () => {
                 <span>Display Properties</span>
               </button>
             </li>
+              </>
+            )}
           </ul>
         </div>
       )}
