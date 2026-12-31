@@ -133,6 +133,27 @@ try {
     check('version notes isolated', !annotated[0].notes.length && annotated[1].notes[0].seconds === 42);
     check('member cannot remove', (await call('alice', take, 'DELETE')).status === 403);
     check('editor removes', (await call('bob', take, 'DELETE')).status === 200 && (await call('bob', take)).status === 404);
+    const albums = songs + '/albums';
+    const album = { title: 'Night', items: [made.data.id], cover: 'none' };
+    check('albums require sign-in', (await fetch(B + albums)).status === 401);
+    check('no unfinished songs', (await call('bob', albums, 'POST', album)).status === 400);
+    const song2 = (await call('bob', songs, 'POST', { ...idea, title: 'Sunrise', status: 'Out' })).data;
+    await call('bob', trackUrl, 'PATCH', { ...idea, status: 'Mastered' });
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const art = await fetch(B + assets + '?name=cover.png&size=' + image.length + '&upload=cover123', {
+      method: 'PUT',
+      headers: { cookie: cookie('bob') },
+      body: image,
+    });
+    album.cover = (await art.json()).assets[0].id;
+    album.items.unshift(song2.id);
+    const saved = (await call('bob', albums, 'POST', album)).data[0];
+    check('album cover and order', saved.cover === album.cover && saved.items.join() === album.items.join());
+    check('creator only edits', (await call('carol', albums, 'POST', saved)).status === 403);
+    check('duplicate refused', (await call('bob', albums, 'POST', { ...saved, items: [made.data.id, made.data.id] })).status === 400);
+    saved.items.reverse();
+    await call('bob', albums, 'POST', saved);
+    check('order persists', (await call('carol', albums)).data[0].items[0] === made.data.id);
   }
   // ── Private boards ──
   const board = (await call('bob', '/api/boards', 'POST', { name: 'Bob Board' })).data;

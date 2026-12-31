@@ -2043,10 +2043,39 @@ async function tracksApi(req, res, url) {
       credits: t.credits,
       mentions: t.mentions,
       editable: edits(t),
-      assets: t.assets || [],
+      assets: (t.assets || []).filter((a) => !a.removed),
       cover: t.cover,
     });
     if (req.method === 'GET' && !id) return json(res, Object.values(db.tracks).filter(song).map(view).reverse());
+    const finished = (t) => song(t) && ['Mastered', 'Out'].includes(t.status);
+    if (id === 'albums') {
+      const albums = (db.albums ??= {});
+      const list = () =>
+        Object.values(albums).map((a) => ({
+          ...a,
+          editable: a.owner === me,
+          items: a.items.filter((key) => finished(own(db.tracks, key))),
+        }));
+      if (req.method === 'GET') return json(res, list());
+      if (req.method !== 'POST') fail(405, 'Use POST');
+      const { id: key, title, items, cover } = await jsonBody(req);
+      const old = own(albums, key);
+      if (key && old?.owner !== me) fail(403, 'Only the album creator can edit it');
+      if (typeof title !== 'string' || !title.trim() || title.length > 80) fail(400, 'Name the album');
+      if (
+        !Array.isArray(items) ||
+        !items.length ||
+        new Set(items).size !== items.length ||
+        !items.every((k) => finished(own(db.tracks, k)))
+      )
+        fail(400, 'Choose distinct Mastered or Out songs');
+      if (!items.some((k) => db.tracks[k].assets?.some((f) => !f.removed && f.kind === 'Art' && f.id === cover)))
+        fail(400, 'Select cover art from an included song');
+      const albumId = old?.id || randomUUID();
+      albums[albumId] = { id: albumId, owner: me, title: title.trim(), items, cover };
+      await saveTracks();
+      return json(res, list());
+    }
     if (url.pathname.split('/')[5] === 'assets') {
       const t = own(db.tracks, id);
       if (!song(t)) fail(404, 'Song not found');
