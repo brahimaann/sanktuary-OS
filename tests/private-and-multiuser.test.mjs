@@ -113,6 +113,27 @@ try {
   check('credited member revokes mention', (await call('bob', trackUrl, 'PATCH', { ...idea, mentions: ['@caroline'] })).status === 200);
   check('only exact mentions count', (await call('carol', trackUrl, 'PATCH', idea)).status === 403);
 
+  {
+    const assets = trackUrl + '/assets';
+    const put = (name, extra = '') =>
+      fetch(B + assets + '?name=' + name + '&size=4&upload=take1234' + extra, {
+        method: 'PUT',
+        headers: { cookie: cookie('alice') },
+        body: 'test',
+      });
+    check('reject nonaudio bounce', (await put('words.txt', '&bounce')).status === 415);
+    const first = (await (await put('one.wav', '&bounce')).json()).assets[0];
+    const second = (await (await put('two.wav', '&bounce')).json()).assets;
+    check('member uploads newest first', second[0].name === 'two.wav' && second[1].id === first.id);
+    const take = assets + '?file=' + first.id;
+    check('private audio', (await fetch(B + take)).status === 401);
+    const note = { seconds: 42, text: 'Late' };
+    check('member cannot annotate', (await call('alice', take, 'PATCH', note)).status === 403);
+    const annotated = (await call('bob', take, 'PATCH', note)).data.assets;
+    check('version notes isolated', !annotated[0].notes.length && annotated[1].notes[0].seconds === 42);
+    check('member cannot remove', (await call('alice', take, 'DELETE')).status === 403);
+    check('editor removes', (await call('bob', take, 'DELETE')).status === 200 && (await call('bob', take)).status === 404);
+  }
   // ── Private boards ──
   const board = (await call('bob', '/api/boards', 'POST', { name: 'Bob Board' })).data;
   const carolLive = stream('carol', `/api/boards/${board.id}/live`);

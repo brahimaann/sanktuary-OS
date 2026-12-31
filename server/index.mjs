@@ -2036,8 +2036,84 @@ async function tracksApi(req, res, url) {
     const song = (t) => t && !t.deleted && t.release === null && Array.isArray(t.credits);
     const matches = (name) => name.replace(/^@/, '').toLowerCase() === me.toLowerCase();
     const edits = (t) => t.credits.some((c) => matches(c.name)) || t.mentions.some(matches);
-    const view = (t) => ({ id: t.id, title: t.title, status: t.status, credits: t.credits, mentions: t.mentions, editable: edits(t) });
+    const view = (t) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      credits: t.credits,
+      mentions: t.mentions,
+      editable: edits(t),
+      assets: t.assets || [],
+      cover: t.cover,
+    });
     if (req.method === 'GET' && !id) return json(res, Object.values(db.tracks).filter(song).map(view).reverse());
+    if (url.pathname.split('/')[5] === 'assets') {
+      const t = own(db.tracks, id);
+      if (!song(t)) fail(404, 'Song not found');
+      const q = url.searchParams;
+      const root = join(DATA, 'song-files', id);
+      const assets = (t.assets ??= []);
+      const file = assets.find((a) => a.id === q.get('file') && !a.removed);
+      const result = () => ({ assets: assets.filter((a) => !a.removed), cover: t.cover || '' });
+      if (req.method === 'PUT') {
+        const name = q.get('name') || '';
+        if (!name || name.length > 240 || /[\\/:\x00-\x1f]/.test(name)) fail(400, 'Invalid file name');
+        const audio = MEDIA.audio.test(name) || /\.aiff?$/i.test(name);
+        if (q.has('bounce') && !audio) fail(415, 'Choose an audio bounce');
+        const kind = q.has('bounce')
+          ? 'Versions'
+          : audio
+            ? 'Stems'
+            : MEDIA.image.test(name)
+              ? 'Art'
+              : /\.(txt|md|lrc|rtf|docx?|pdf)$/i.test(name)
+                ? 'Lyrics'
+                : 'Sessions';
+        const ext = extname(name).toLowerCase();
+        const key = randomUUID() + (/^\.[a-z0-9]{1,12}$/.test(ext) ? ext : '');
+        const target = join(root, key);
+        q.delete('replace');
+        await mkdir(root, { recursive: true });
+        const scope = JSON.stringify([id, user.id, name, kind, q.get('size'), q.get('chunkSize'), q.get('upload')]);
+        q.set('upload', createHash('sha256').update(scope).digest('hex').slice(0, 48));
+        const finish = async () => {
+          if ((await stat(target)).size !== Number(q.get('size'))) fail(400, 'Incomplete upload');
+          if (kind === 'Art')
+            await sharp(target)
+              .metadata()
+              .catch(() => fail(415, 'Invalid image'));
+          assets.unshift({ id: key, name, kind, by: me, notes: [] });
+          await saveTracks();
+          return json(res, result());
+        };
+        return upload(req, res, q, { root, target, finish, status: { drives: [] }, space: {}, need: () => {}, user, staged: true });
+      }
+      if (!file) fail(404, 'No such file');
+      if (req.method === 'GET') {
+        q.set('name', file.name);
+        if (!['Versions', 'Art'].includes(file.kind)) q.set('download', '');
+        return stream(req, res, q, join(root, file.id));
+      }
+      const input = req.method === 'PATCH' ? await jsonBody(req) : {};
+      if (!edits(t)) fail(403, 'Only credited or mentioned members can edit');
+      if (file.removed) fail(404, 'File removed');
+      if (req.method === 'DELETE') {
+        file.removed = true;
+        if (t.cover === file.id) t.cover = '';
+      } else if (req.method !== 'PATCH') fail(405, 'Use PATCH or DELETE');
+      else if (file.kind === 'Art') t.cover = file.id;
+      else if (file.kind === 'Versions') {
+        const { seconds, text } = input;
+        if (!Number.isSafeInteger(seconds) || seconds < 0 || typeof text !== 'string' || !text.trim() || text.length > 1000)
+          fail(400, 'Check the time and note');
+        const entry = { id: input.noteId || randomUUID(), seconds, text: text.trim(), by: me };
+        if (input.noteId) Object.assign(file.notes.find((n) => n.id === input.noteId) || fail(404, 'Note not found'), entry);
+        else file.notes.push(entry);
+        file.notes.sort((a, b) => a.seconds - b.seconds);
+      } else fail(400, 'Select artwork or a version');
+      await saveTracks();
+      return json(res, result());
+    }
     const create = req.method === 'POST' && !id;
     if (!create && !(req.method === 'PATCH' && id)) fail(405, 'Use POST to create or PATCH to edit');
     const input = await jsonBody(req);
@@ -8253,11 +8329,11 @@ const uploads = new Map(); // upload id -> { got: Set<chunk>, done: boolean }
 const finishedUploads = new Map();
 const BIG_BUFFER = { highWaterMark: 1024 * 1024 }; // 1 MB disk reads/writes instead of 64 KB
 
-async function upload(req, res, q, { status, space, root, target, need, log, user, transfer, staged }) {
+async function upload(req, res, q, { status, space, root, target, need, log, user, transfer, staged, finish }) {
   // Replacing needs edit rights, except your own upload: a new take keeps its path, so links already sent still work
   const mine = q.get('replace') && existsSync(target) && (await ownsAll(space, target, user.username));
   need(q.get('replace') && !mine ? 'edit' : 'upload');
-  const id = q.get('upload') || '';
+  const id = (finish ? 'song-' : '') + (q.get('upload') || '');
   const chunk = Number(q.get('chunk') || 0);
   const chunks = Number(q.get('chunks') || 1);
   const size = Number(q.get('size') || 0);
@@ -8317,6 +8393,7 @@ async function upload(req, res, q, { status, space, root, target, need, log, use
   let name = target.split(sep).pop();
   if (staged) {
     await rename(part, target); // check-in files land exactly where they belong in the staging folder
+    if (finish) return finish();
     finishedUploads.set(id, name);
     forgetSizes();
     transfer('uploaded (check-in)', size, relative(root, target));
