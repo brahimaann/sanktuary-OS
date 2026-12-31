@@ -2043,6 +2043,7 @@ async function tracksApi(req, res, url) {
       credits: t.credits,
       mentions: t.mentions,
       editable: edits(t),
+      publishedBounce: t.publishedBounce,
       assets: (t.assets || []).filter((a) => !a.removed),
       cover: t.cover,
     });
@@ -2160,6 +2161,13 @@ async function tracksApi(req, res, url) {
     const mentions = [...new Set(input.mentions)];
     if (create && !edits({ credits, mentions })) fail(400, 'Include your nickname in credits or mentions');
     const t = create ? newTrack(db, { id: null }, input.title, me, 'created the song') : old;
+    if (input.status !== 'Out') t.publishedBounce = null;
+    else if (t.status !== 'Out' || input.publishLatest) {
+      const latest = t.assets?.find((a) => !a.removed && a.kind === 'Versions')?.id || null;
+      if (!create && input.publishLatest !== undefined && input.publishLatest !== latest)
+        fail(409, 'Versions changed. Reopen the song before publishing.');
+      t.publishedBounce = latest;
+    }
     Object.assign(t, {
       title: input.title.trim(),
       status: input.status,
@@ -2485,12 +2493,12 @@ function keepEarlier(t, prev, next, by) {
   t.earlier = [{ space: prev.space, path: prev.path, at: new Date().toISOString(), by }, ...rest].slice(0, 30);
 }
 
-function newTrack(db, r, title, by, action) {
+function newTrack(db, r, title, by, action, key = randomUUID().slice(0, 10)) {
   const live = Object.values(db.tracks).filter((t) => t.release === r.id && !t.deleted);
   const n = live.reduce((m, t) => Math.max(m, t.n), 0) + 1;
   const now = new Date().toISOString();
   const t = {
-    id: randomUUID().slice(0, 10),
+    id: key,
     release: r.id,
     n,
     title:
@@ -3095,7 +3103,8 @@ async function versesApi(req, res, url) {
     return json(res, {
       items: Object.values(db.items)
         .filter((v) => !v.archived)
-        .sort((a, b) => b.created.localeCompare(a.created)),
+        .sort((a, b) => b.created.localeCompare(a.created))
+        .map((v) => ({ ...v, canPick: v.by === me || user.admin })),
     });
 
   if (req.method === 'POST' && !id) {
@@ -3133,6 +3142,44 @@ async function versesApi(req, res, url) {
   if (req.method === 'PATCH') {
     const input = await jsonBody(req);
     const slotOf = (sid) => v.slots.find((s) => s.id === String(sid)) || fail(404, 'No such slot');
+    if (input.promote !== undefined) {
+      if (!mine) fail(403, 'Only the poster or an admin can pick a take');
+      const slot = slotOf(input.promote);
+      if (!slot.take || !slot.by) fail(400, 'No take to pick');
+      const tracks = await loadTracks();
+      if (v.picked || Object.values(tracks.tracks).some((t) => t.verseId === v.id)) fail(409, 'Already picked');
+      const take = slot.take,
+        beat = v.beat,
+        artist = slot.by;
+      const source = async (ref, by, kind) => {
+        if (!MEDIA.audio.test(ref.path)) fail(415, 'Choose audio');
+        const space = await releaseSpace(ref.space, user, cfg);
+        const { abs } = locateIn(space, ref.path);
+        const submitter = { username: by, admin: cfg.admins.includes(by) };
+        if (locateIn(await releaseSpace(ref.space, submitter, cfg), ref.path).abs !== abs) fail(403, 'Use a shared track');
+        if (!(await stat(abs).catch(() => null))?.isFile()) fail(404, 'Source audio is missing');
+        return { abs, asset: { id: randomUUID() + extname(abs).toLowerCase(), name: basename(abs), by, kind, notes: [] } };
+      };
+      const files = [await source(take, artist, 'Versions'), await source(beat, v.by, 'Stems')];
+      const key = randomUUID().slice(0, 10);
+      const dir = join(DATA, 'song-files', key);
+      await mkdir(dir, { recursive: true });
+      for (const f of files) await cp(f.abs, join(dir, f.asset.id));
+      if (v.picked || v.archived || slot.take !== take || v.beat !== beat) fail(409, 'Verse changed. Refresh and try again.');
+      const t = newTrack(tracks, { id: null }, v.title, me, 'picked a take', key);
+      t.verseId = v.id;
+      t.credits = [
+        { name: v.by, role: 'Original' },
+        { name: artist, role: 'Verse' },
+      ];
+      t.mentions = [];
+      t.assets = files.map((f) => f.asset);
+      v.picked = slot.id;
+      v.track = t.id;
+      await saveTracks();
+      await saveVerses();
+      return json(res, { id: t.id });
+    }
     if (input.hop !== undefined) {
       // Claiming is first come, first served: a slot someone already has stays theirs
       const s = slotOf(input.hop);
@@ -3153,6 +3200,7 @@ async function versesApi(req, res, url) {
       s.take = fileRef(input.take);
       if (s.take && v.by !== me) await notify(v.by, `${me} sent a take for the ${s.label.toLowerCase()} of "${v.title}".`, { verse: v.id });
     } else if (input.pick !== undefined) {
+      if (v.picked) fail(409, 'Already picked');
       // The poster picks the take that makes the song; the song tracker gets it (the client makes the song first)
       if (!mine) fail(403, 'Only whoever posted it can pick a take');
       const s = slotOf(input.pick);
@@ -5579,6 +5627,26 @@ async function listedPeople() {
 async function publicApi(req, res, url) {
   const front = await loadFront();
   const [, , , what, who] = url.pathname.split('/');
+  if (what === 'songs' && req.method === 'GET') {
+    res.setHeader('cache-control', 'no-store');
+    const db = await loadTracks();
+    const items = [];
+    for (const t of Object.values(db.tracks)) {
+      if (t.deleted || t.release !== null || t.status !== 'Out' || !Array.isArray(t.credits)) continue;
+      const asset = (kind, id) => {
+        const f = t.assets?.find((a) => !a.removed && a.kind === kind && a.id === id);
+        return f && '/api/public/songs/' + t.id + '/' + f.id;
+      };
+      const audio = asset('Versions', t.publishedBounce),
+        art = asset('Art', t.cover);
+      if (who && t.id === who && [audio, art].includes(url.pathname))
+        return stream(req, res, new URLSearchParams(), join(DATA, 'song-files', t.id, url.pathname.split('/').pop()));
+      items.push({ title: t.title, by: t.credits.map((c) => c.name).join(', '), kind: 'Song', station: 'Out', audio, art });
+    }
+    if (who) fail(404, 'Release unavailable');
+    return json(res, { items: items.reverse() });
+  }
+
   // The public directory (My Computer): only what was explicitly made public, plus the shop and writing
   if (req.method === 'GET' && what === 'story') return storyPublic(req, res, url);
   if (req.method === 'GET' && what === 'release') return releasePublic(req, res, url);

@@ -2185,6 +2185,43 @@ try {
     (await (await pub('/api/public/directory')).json()).stories.some((x) => x.slug === 'heart-of-the-cities'),
   );
 
+  {
+    const beat = { space: 'view', path: 'base.wav' },
+      take = { space: 'view', path: 'take.wav' };
+    await up('bob', 'up', beat.path, Buffer.from('beat'));
+    await up('bob', 'up', take.path, Buffer.from('take'));
+    const verse = JSON.parse((await call('bob', '/api/verses', 'POST', { title: 'New Song', beat, slots: ['Verse'] })).text);
+    const path = '/api/verses/' + verse.id;
+    await call('carol', path, 'PATCH', { hop: '1' });
+    await call('carol', path, 'PATCH', { slot: '1', take });
+    const pick = () => call('alice', path, 'PATCH', { promote: '1' });
+    check('guests cannot pick', (await call(null, path, 'PATCH', { promote: '1' })).status === 401);
+    check('contributors cannot pick themselves', (await call('carol', path, 'PATCH', { promote: '1' })).status === 403);
+    const win = await pick();
+    check('single promotion', win.status === 200 && (await pick()).status === 409);
+    const projects = '/api/tracks/songs';
+    const song = JSON.parse((await call('bob', projects)).text).find((t) => t.id === JSON.parse(win.text).id);
+    check(
+      'credited idea',
+      song.status === 'Idea' && song.credits.map((c) => c.name).join() === 'bob,carol' && song.assets[0].name === 'take.wav',
+    );
+    const releases = async () => JSON.parse((await call(null, '/api/public/songs')).text).items.find((t) => t.title === 'New Song');
+    check('private idea', !(await releases()));
+    const update = (status) => call('carol', projects + '/' + song.id, 'PATCH', { ...song, status });
+    await update('Out');
+    const out = await releases();
+    check('only release fields', out && !out.assets && !out.mentions && (await call(null, out.audio)).text === 'take');
+    check('private stem', (await call(null, out.audio.replace(song.assets[0].id, song.assets[1].id))).status === 404);
+    const upload = projects + '/' + song.id + '/assets?name=test.wav&bounce&size=4&upload=more1234';
+    await call('alice', upload, 'PUT', Buffer.from('next'), true);
+    await update('Out');
+    const latest = JSON.parse((await call('bob', projects)).text).find((t) => t.id === song.id).assets[0].id;
+    check('new uploads stay private', latest !== song.assets[0].id && (await releases()).audio === out.audio);
+    await call('carol', projects + '/' + song.id, 'PATCH', { ...song, status: 'Out', publishLatest: latest });
+    check('replace release', (await call(null, (await releases()).audio)).text === 'next' && (await call(null, out.audio)).status === 404);
+    await update('Mixing');
+    check('unpublish revokes stream', !(await releases()) && (await call(null, out.audio)).status === 404);
+  }
   // Open verses: a song with an open slot, hopped on, a take sent, one picked; no splits made
   check('an open verse needs its song', (await call('bob', '/api/verses', 'POST', { title: 'No beat' })).status === 400);
   const ov = JSON.parse(
