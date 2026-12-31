@@ -1,0 +1,160 @@
+{
+  "sections": [
+    {
+      "id": "cities",
+      "label": "CITIES",
+      "blurb": "Latest · Viper",
+      "items": [
+        {
+          "t": "Heart of the Cities",
+          "s": "Profiles from the Twin Cities.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/cities"
+        },
+        {
+          "t": "Essays & Manifestos",
+          "s": "Read the latest essays.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/cities/essays"
+        },
+        {
+          "t": "Field Notes",
+          "s": "Reports from sessions, shoots and shows.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/cities/field-notes"
+        },
+        {
+          "t": "Moodboard",
+          "s": "Browse the photo moodboard.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/cities/moodboard"
+        },
+        {
+          "t": "Write",
+          "s": "Open the editorial desk.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/write"
+        }
+      ]
+    },
+    {
+      "id": "mrnd",
+      "label": "MRND",
+      "blurb": "Music and talent · A Modern Renaissance Production.",
+      "items": [
+        {
+          "t": "The Summer I Missed You",
+          "s": "Case Study #0",
+          "kind": "about",
+          "body": "An eight-song album by HIMA × PRODBYMALIK. A Modern Renaissance Production."
+        },
+        {
+          "t": "Talent directory",
+          "s": "Meet the roster.",
+          "kind": "artists",
+          "url": "https://sanktuary.studio/welcome/mrnd",
+          "artists": [
+            {
+              "username": "boroma",
+              "displayName": "boroma"
+            },
+            {
+              "username": "malik",
+              "displayName": "Malik"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "library",
+      "label": "LIBRARY",
+      "blurb": "Listen to the crew or browse the shelves.",
+      "items": [
+        {
+          "t": "Renaissance Radio",
+          "s": "Listen while you browse.",
+          "kind": "radio"
+        },
+        {
+          "t": "Shelves",
+          "s": "Books the crew recommends.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/cities/library"
+        }
+      ]
+    },
+    {
+      "id": "shop",
+      "label": "SHOP",
+      "blurb": "Capsule drops and past collections.",
+      "items": [
+        {
+          "t": "Capsule drops",
+          "s": "Browse the current collection.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/shop"
+        },
+        {
+          "t": "The Vault",
+          "s": "Revisit sold-out and retired pieces.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/shop?c=vault"
+        },
+        {
+          "kind": "link",
+          "t": "Get updates",
+          "s": "Join the Sanktuary list.",
+          "url": "https://sanktuary.studio/welcome#join"
+        }
+      ]
+    },
+    {
+      "id": "hq",
+      "label": "HQ",
+      "blurb": "Members · Sign in to the Studio OS.",
+      "items": [
+        {
+          "t": "Open the desktop",
+          "s": "Sign in to the Studio OS.",
+          "kind": "link",
+          "url": "https://sanktuary.studio/"
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "label": "SYSTEM",
+      "blurb": "Set up your console.",
+      "items": [
+        {
+          "t": "Theme",
+          "s": "Ice or Mercury",
+          "kind": "theme"
+        },
+        {
+          "t": "Sound",
+          "s": "Menu sounds",
+          "kind": "sound"
+        },
+        {
+          "t": "Reduced motion",
+          "s": "Skip the intro and turn off spinning.",
+          "kind": "motion"
+        },
+        {
+          "t": "About",
+          "s": "Sanktuary Console",
+          "kind": "about",
+          "body": "The chrome and light draw on our music, photography and the Twin Cities skyline. To keep this console on iPhone, open Safari’s Share menu and choose Add to Home Screen."
+        },
+        {
+          "t": "What is Sanktuary?",
+          "s": "Our manifesto",
+          "kind": "about",
+          "body": "Sanktuary is a Twin Cities creative collective rooted in the African diaspora. Films, music and photography bring people to our gatherings. That community supports new collections and creative work. Artists keep 100% ownership of their masters."
+        }
+      ]
+    }
+  ]
+}
