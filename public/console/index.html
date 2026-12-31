@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <style>html,body{background:#070812}</style>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="icon" href="./favicon.svg" />
+    <title>Sanktuary Console</title>
+    <meta
+      name="claude:search"
+      content="A Y2K-style 3D menu system. Chrome icons ride an upright wheel that you spin to pick a section, then step into its items; it has an icy blue theme and a dark night-city theme, a city flythrough, synthesized menu chimes and Renaissance Radio."
+    />
+    <script type="module" crossorigin src="./assets/modulepreload-polyfill-P2Xu9kJm.js"></script>
+    <script type="module" crossorigin src="./assets/runtime-C-hJ5kMp.js"></script>
+    <script type="module" crossorigin src="./assets/state-B8D0DtDC.js"></script>
+    <script type="module" crossorigin src="./assets/audio-B8hLMMHB.js"></script>
+    <script type="module" crossorigin src="./assets/beads-q7U_y6-t.js"></script>
+    <script type="module" crossorigin src="./assets/main-n_6hLjLG.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/style-DHSJUWBq.css">
+  </head>
+  <body>
+    <canvas aria-hidden="true" tabindex="-1" id="gl"></canvas>
+
+    <!-- start gate: unlocks audio -->
+    <div id="gate" role="button" tabindex="0">
+      <div class="gate-dot"></div>
+      <div class="gate-txt">
+        <span class="kbd-only">Press to start</span><span class="touch-only">Tap to start</span>
+      </div>
+    </div>
+
+    <!-- wordmark shown after the boot flash -->
+    <div id="mark">
+      <div class="mark-word">SANKTUARY</div>
+      <div class="mark-sub">Network system &middot; 2K</div>
+    </div>
+    <div id="flash"></div>
+
+    <!-- menu chrome -->
+    <div id="ui" inert>
+      <div id="hud"><button id="mute">Mute</button><button hidden id="mini"></button></div>
+      <div id="top">
+        <div class="top-l"><span class="led"></span>Online <b>&middot;</b> <span id="clock"></span></div>
+        <div class="top-r wm">SANKTUARY</div>
+      </div>
+      <div aria-hidden="true" id="cat-label"></div>
+      <div id="list"></div>
+      <div id="hints">
+        <span class="kbd-only"
+          >&uarr; &darr; Spin &nbsp;&nbsp; &rarr; Enter &nbsp;&nbsp; &larr; Back</span
+        >
+        <span class="touch-only">Swipe to spin &middot; Tap to open</span>
+      </div>
+    </div>
+
+    <!-- opened item -->
+    <div id="panel" inert role="dialog" aria-modal="true" aria-labelledby="p-lcd" aria-hidden="true">
+      <div class="shell">
+        <div class="shell-top">
+          <span class="grip"></span><span id="p-kicker"></span
+          ><button class="x" id="p-close" aria-label="Back">&times;</button>
+        </div>
+        <div class="lcd" id="p-lcd"></div>
+        <div class="shell-body" id="p-body"></div>
+      </div>
+    </div>
+
+    <div id="announcement" role="status" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>

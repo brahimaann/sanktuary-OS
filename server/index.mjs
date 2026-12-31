@@ -9692,6 +9692,14 @@ async function jsonBody(req) {
   }
 }
 
+// The Y2K Console (built in the SANKHQBUILD repo, copied into public/console/ by ops/console-sync.sh).
+// Served from this origin so it can read /api/public/* without CORS.
+function consolePage(req, res, url) {
+  if (url.pathname === '/console') return res.writeHead(301, { location: '/console/' }).end();
+  if (url.pathname === '/console/') return staticFile(req, res, new URL('/console/index.html', url));
+  return staticFile(req, res, url);
+}
+
 function staticFile(req, res, url) {
   let file = normalize(join(DIST, decodeURIComponent(url.pathname)));
   if (!inside(DIST, file)) fail(403, 'Forbidden'); // not a plain prefix check: that would let ../dist-next through
@@ -11704,6 +11712,7 @@ const routes = [
   ['/portfolios', portfoliosPage], // before /portfolio, which would match it too
   ['/portfolio', htmlPage(PORTFOLIO_PAGE)],
   ['/magazine', magazinePage],
+  ['/console', consolePage],
   ['/lite', litePage],
   ['/api/pair', pairApi],
   ['/api/stories', storiesApi],
