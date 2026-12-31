@@ -2222,6 +2222,28 @@ try {
     await update('Mixing');
     check('unpublish revokes stream', !(await releases()) && (await call(null, out.audio)).status === 404);
   }
+  {
+    const base = '/api/verses/board';
+    const upload = (path, by, body = wav(1)) =>
+      pub(path, { method: 'POST', body, headers: { 'x-verse': encodeURIComponent(JSON.stringify({ by, title: 'Summer', ext: '.wav' })) } });
+    check('name required', (await upload(base, ' ')).status === 400);
+    check('size cap', (await upload(base, 'DJ', Buffer.alloc(25000001))).status === 413);
+    check('fake audio', (await upload(base, 'DJ', 'text')).status === 415);
+    const path = base + '/' + (await (await upload(base, 'DJ')).json()).id;
+    const promote = (await (await upload(path, 'MC')).json()).id;
+    const [post] = (await (await pub(base)).json()).items;
+    const audio = path + '/' + post.beat.path;
+    check('public board isolated', post.by === 'DJ' && post.slots[0].by === 'MC' && (await pub(audio)).ok);
+    check('guest cannot pick', (await call(null, path, 'PATCH', { promote })).status === 401);
+    check('member pick', (await call('bob', path, 'PATCH', { promote })).status === 200);
+    const t = JSON.parse((await call('bob', '/api/tracks/songs')).text).find((t) => t.title === 'Summer');
+    check('guest credits', t.editable && t.status === 'Idea' && t.credits.map((c) => c.name).join() === 'DJ,MC');
+    check('guest cannot remove', (await call(null, path, 'DELETE')).status === 401);
+    check('member removal', (await call('carol', path, 'DELETE')).status === 200 && (await pub(audio)).status === 404);
+    await upload(base, 'A', 'bad');
+    await upload(base, 'B', 'bad');
+    check('shared hourly limit', (await upload(base, 'C')).status === 429);
+  }
   // Open verses: a song with an open slot, hopped on, a take sent, one picked; no splits made
   check('an open verse needs its song', (await call('bob', '/api/verses', 'POST', { title: 'No beat' })).status === 400);
   const ov = JSON.parse(

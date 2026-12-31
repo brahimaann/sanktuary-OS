@@ -3079,12 +3079,101 @@ let versesSaved = Promise.resolve();
 const loadVerses = async () => (versesDb ??= await readJson('verses.json', { items: {} }));
 const saveVerses = () => (versesSaved = versesSaved.then(() => saveJson('verses.json', versesDb)).catch(console.error));
 
+const attempts = new Map();
+const boardRoot = join(DATA, 'verse-board');
+async function boardApi(req, res, url, posts, id) {
+  res.setHeader('cache-control', 'no-store');
+  const post = id && own(posts, id);
+  if (id && (!post || post.archived)) fail(404, 'Post unavailable');
+  if (req.method === 'GET') {
+    if (!id)
+      return json(res, {
+        items: Object.values(posts)
+          .filter((p) => !p.archived)
+          .reverse()
+          .map(({ id, title, by, bpm, key, beat, slots, picked }) => ({ id, title, by, bpm, key, beat, slots, picked })),
+      });
+    const file = url.pathname.split('/')[5];
+    if (!file || (file !== post.beat.path && !post.slots.some((s) => s.take.path === file))) fail(404, 'Audio unavailable');
+    return stream(req, res, new URLSearchParams(), join(boardRoot, file));
+  }
+  if (req.method !== 'POST') fail(405, 'Use POST');
+  if (post?.picked) fail(409, 'A take was already picked');
+  let data;
+  try {
+    data = JSON.parse(decodeURIComponent(req.headers['x-verse'] || ''));
+  } catch {
+    fail(400, 'Missing upload details');
+  }
+  const field = (key, max = 80) => {
+    const s = data?.[key] ?? '';
+    if (typeof s !== 'string' || s.length > max || /[\x00-\x1f]/.test(s)) fail(400, 'Check ' + key);
+    return s.trim();
+  };
+  const by = field('by'),
+    title = field('title'),
+    bpm = field('bpm', 5),
+    key = field('key', 20);
+  if (!by || (!post && !title) || (bpm && (!/^\d{1,3}(\.\d)?$/.test(bpm) || +bpm <= 0))) fail(400, 'Check name, title and BPM');
+  const ext = field('ext', 6);
+  const format = own({ '.wav': 'wav', '.flac': 'flac', '.mp3': 'mp3', '.m4a': 'mov', '.aac': 'aac' }, ext);
+  if (!format) fail(415, 'Choose an audio file');
+  const limit = 25_000_000;
+  if (+req.headers['content-length'] > limit) {
+    for await (const chunk of req) void chunk;
+    fail(413, '25 MB maximum');
+  }
+  const ip = req.headers['cf-connecting-ip'] || req.socket.remoteAddress;
+  const now = Date.now(),
+    cutoff = now - 3600000;
+  for (const [k, t] of attempts) if (t.at(-1) <= cutoff) attempts.delete(k);
+  const recent = (attempts.get(ip) || []).filter((t) => t > cutoff);
+  if (recent.length >= 5) fail(429, 'Five uploads per hour. Try again later.');
+  attempts.set(ip, [...recent, now]);
+  const bytes = await body(req, limit, true);
+  if (!bytes.length) fail(400, 'Empty audio');
+  await mkdir(boardRoot, { recursive: true });
+  const path = randomUUID() + ext,
+    file = join(boardRoot, path);
+  await writeFile(file, bytes);
+  try {
+    const valid = await new Promise((resolve) => {
+      const ff = spawn(
+        ffmpegPath,
+        ['-nostdin', '-protocol_whitelist', 'file', '-f', format, '-i', file, '-map', '0:a:0', '-t', '1', '-f', 's16le', 'pipe:1'],
+        { windowsHide: true, timeout: 15000 },
+      );
+      let audio = false,
+        log = '';
+      ff.stdout.on('data', () => (audio = true));
+      ff.stderr.on('data', (b) => (log += b));
+      ff.on('error', () => resolve(false));
+      ff.on('close', (code) => resolve(code === 0 && audio && !/Video:(?!.*attached pic)/.test(log)));
+    });
+    if (!valid) fail(415, 'Choose playable audio without video');
+    if (post?.archived || post?.picked) fail(409, 'Post closed');
+    const uid = randomUUID();
+    if (post) post.slots.push({ id: uid, by, take: { path } });
+    else posts[uid] = { id: uid, title, by, bpm, key, beat: { path }, slots: [], picked: null };
+    await saveVerses();
+    return json(res, { id: uid });
+  } catch (e) {
+    await rm(file, { force: true });
+    throw e;
+  }
+}
+
 async function versesApi(req, res, url) {
+  const db = await loadVerses();
+  const parts = url.pathname.split('/');
+  const board = parts[3] === 'board',
+    id = parts[board ? 4 : 3];
+  const posts = board ? (db.board ??= {}) : db.items;
+  if (board && ['GET', 'POST'].includes(req.method)) return boardApi(req, res, url, posts, id);
   const cfg = await loadConfig();
   const user = await currentUser(req, url, cfg);
   const me = user.username;
-  const db = await loadVerses();
-  const id = url.pathname.split('/')[3];
+  if (board && (!id || !['PATCH', 'DELETE'].includes(req.method))) fail(405, 'Invalid action');
   const changed = () => {
     saveVerses();
     emit('verses', {}, () => true);
@@ -3137,10 +3226,11 @@ async function versesApi(req, res, url) {
     return json(res, v);
   }
 
-  const v = (own(db.items, id) && !db.items[id].archived && db.items[id]) || fail(404, 'No such open verse');
-  const mine = v.by === me || user.admin;
+  const v = (own(posts, id) && !posts[id].archived && posts[id]) || fail(404, 'No such open verse');
+  const mine = board || v.by === me || user.admin;
   if (req.method === 'PATCH') {
     const input = await jsonBody(req);
+    if (board && input.promote === undefined) fail(400, 'Choose a take');
     const slotOf = (sid) => v.slots.find((s) => s.id === String(sid)) || fail(404, 'No such slot');
     if (input.promote !== undefined) {
       if (!mine) fail(403, 'Only the poster or an admin can pick a take');
@@ -3152,6 +3242,10 @@ async function versesApi(req, res, url) {
         beat = v.beat,
         artist = slot.by;
       const source = async (ref, by, kind) => {
+        if (board) {
+          const ext = extname(ref.path);
+          return { abs: join(boardRoot, ref.path), asset: { id: randomUUID() + ext, name: kind + ext, by, kind, notes: [] } };
+        }
         if (!MEDIA.audio.test(ref.path)) fail(415, 'Choose audio');
         const space = await releaseSpace(ref.space, user, cfg);
         const { abs } = locateIn(space, ref.path);
@@ -3172,7 +3266,7 @@ async function versesApi(req, res, url) {
         { name: v.by, role: 'Original' },
         { name: artist, role: 'Verse' },
       ];
-      t.mentions = [];
+      t.mentions = board ? ['@' + me] : [];
       t.assets = files.map((f) => f.asset);
       v.picked = slot.id;
       v.track = t.id;
@@ -9880,7 +9974,7 @@ async function health() {
 // The request body as text, at most `max` bytes: past that nothing more is kept (the rest is read and thrown away,
 // so the "Too large" answer still reaches the sender; Cloudflare caps a request at 100 MB). Decoded once at the
 // end, so an é split between two chunks stays an é.
-function body(req, max = 1e6) {
+function body(req, max = 1e6, binary = false) {
   return new Promise((resolve, reject) => {
     let chunks = [];
     let size = 0;
@@ -9890,7 +9984,7 @@ function body(req, max = 1e6) {
       chunks = [];
       reject(new HttpError(413, 'Too large'));
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(binary ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
 }
