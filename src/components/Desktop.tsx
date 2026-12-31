@@ -194,45 +194,20 @@ const folder = (id: string, title: string, icon: string, items: DesktopIconDef[]
   height: 300,
 });
 
-// Logged on: the five everyday doors (Projects, Board, Foundry, Darkroom, CITIES), then one More folder for the rest.
-// The group chat stays the team's chat, so Messages lives in More; Ledger is on hold, so only admins see it (Admin folder).
+// Bare bones (2026-12-31): only the core shows. Everything else is frozen, not deleted: the app defs above stay,
+// so an app comes back by adding it to one of these lists.
+// Logged on: Projects (songs, open verses, albums, player), Files, CITIES (posts, magazine, drafts); admins also get Admin.
 const memberIcons = (admin: boolean): DesktopIconDef[] => [
   app.projects,
-  app.board,
-  app.producer,
-  app.darkroom,
+  app.filesWorkspace,
   folder('folder-cities', 'CITIES', 'internet-folder', [app.blog, app.magazine, app.write]),
-  folder('folder-more', 'More', 'programs-folder', [
-    app.new,
-    app.filesWorkspace,
-    app.teams,
-    // The public front door, as visitors see it
-    app.welcome,
-    app.computer,
-    app.nodes,
-    app.shop,
-    app.ie,
-    app.africaonly,
-    app.pong,
-    app.sundiata,
-    app.recycle,
-  ]),
-  ...(admin ? [folder('folder-admin', 'Admin', 'tools-folder', [app.admin, app.business])] : []),
+  app.recycle,
+  ...(admin ? [folder('folder-admin', 'Admin', 'tools-folder', [app.admin])] : []),
 ];
 const visitorIcons: DesktopIconDef[] = [
   app.welcome,
-  app.computer,
-  app.nodes,
-  app.calendar,
-  app.producer,
   folder('folder-cities', 'CITIES', 'internet-folder', [app.blog, app.magazine]),
   app.shop,
-  folder('folder-create', 'Create', 'programs-folder', [
-    app.rapidraw,
-    { ...app.darkroom, appProps: {}, width: 900, height: 600 },
-    app.notepad,
-  ]),
-  folder('folder-extras', 'Extras', 'folder', [app.africaonly, app.pong, app.sundiata]),
   app.recycle,
 ];
 

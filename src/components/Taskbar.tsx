@@ -23,7 +23,6 @@ interface MenuItem {
 }
 const icon = (n: string) => `/images/icons/${n}`;
 const STUDIO_MENU: MenuItem[] = [
-  { id: 'new', label: 'New...', title: 'New', appType: 'new', icon: icon('file-32x32.png?v=2'), width: 460, height: 420, bold: true },
   {
     id: 'sanktuary-network',
     label: 'Team Files',
@@ -43,25 +42,10 @@ const STUDIO_MENU: MenuItem[] = [
     height: 620,
     props: { tab: 'music' },
   },
-  {
-    id: 'moodboards',
-    label: 'Moodboards',
-    title: 'Moodboards',
-    appType: 'boards',
-    icon: icon('paint-32x32.png?v=2'),
-    width: 560,
-    height: 420,
-  },
-  {
-    id: 'producer',
-    label: 'Foundry',
-    title: 'Foundry',
-    appType: 'producer',
-    icon: icon('convert-audio-32x32.png?v=2'),
-    width: 960,
-    height: 620,
-  },
 ];
+// Bare bones (2026-12-31): the Start menu extras (Notepad, Calculator, games, Paint...) are frozen, not deleted.
+const SHOW_EXTRAS = false;
+
 const VISITOR_MENU: MenuItem[] = [
   {
     id: 'welcome',
@@ -73,15 +57,6 @@ const VISITOR_MENU: MenuItem[] = [
     height: 560,
     bold: true,
     props: { tour: true },
-  },
-  {
-    id: 'producer',
-    label: 'Foundry',
-    title: 'Foundry',
-    appType: 'producer',
-    icon: icon('convert-audio-32x32.png?v=2'),
-    width: 960,
-    height: 620,
   },
   {
     id: 'profile-me',
@@ -375,99 +350,115 @@ export const Taskbar: React.FC = () => {
                 </button>
               </li>
             ))}
-            <hr className="my-1 border-t border-gray-400 border-b border-white" />
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() => launchApp('my-computer', 'My Computer', 'directory', '/images/icons/my-computer-16x16.png?v=2', 680, 500)}
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/my-computer-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>My Computer</span>
-              </button>
-            </li>
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() => launchApp('notepad', 'Untitled - Notepad', 'notepad', '/images/icons/notepad-16x16.png?v=2', 480, 360)}
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/notepad-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>Notepad</span>
-              </button>
-            </li>
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() => launchApp('calculator', 'Calculator', 'calculator', '/images/icons/calculator-16x16.png?v=2', 260, 260)}
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/calculator-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>Calculator</span>
-              </button>
-            </li>
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() => launchApp('soundrec', 'Sound Recorder', 'soundrec', '/images/icons/speaker-16x16.png?v=2', 400, 360)}
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/speaker-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>Sound Recorder</span>
-              </button>
-            </li>
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() => launchApp('ppls-story', 'Ppls Library', 'ppls-story', '/images/icons/ppls-story-32x32.svg?v=2', 800, 600)}
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/ppls-story-32x32.svg?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>Ppls Library</span>
-              </button>
-            </li>
+            {SHOW_EXTRAS && (
+              <>
+                <hr className="my-1 border-t border-gray-400 border-b border-white" />
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() =>
+                      launchApp('my-computer', 'My Computer', 'directory', '/images/icons/my-computer-16x16.png?v=2', 680, 500)
+                    }
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/my-computer-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>My Computer</span>
+                  </button>
+                </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() => launchApp('notepad', 'Untitled - Notepad', 'notepad', '/images/icons/notepad-16x16.png?v=2', 480, 360)}
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/notepad-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>Notepad</span>
+                  </button>
+                </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() => launchApp('calculator', 'Calculator', 'calculator', '/images/icons/calculator-16x16.png?v=2', 260, 260)}
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/calculator-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>Calculator</span>
+                  </button>
+                </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() => launchApp('soundrec', 'Sound Recorder', 'soundrec', '/images/icons/speaker-16x16.png?v=2', 400, 360)}
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/speaker-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>Sound Recorder</span>
+                  </button>
+                </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() =>
+                      launchApp('ppls-story', 'Ppls Library', 'ppls-story', '/images/icons/ppls-story-32x32.svg?v=2', 800, 600)
+                    }
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/ppls-story-32x32.svg?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>Ppls Library</span>
+                  </button>
+                </li>
 
-            <hr className="my-1 border-t border-gray-400 border-b border-white" />
+                <hr className="my-1 border-t border-gray-400 border-b border-white" />
 
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() =>
-                  launchApp('pinball', '3D Pinball for Windows - Space Cadet', 'iframe', '/images/icons/pinball-16x16.png?v=2', 600, 440, {
-                    src: '/programs/pinball/space-cadet.html',
-                  })
-                }
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/pinball-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>3D Pinball</span>
-              </button>
-            </li>
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() =>
-                  launchApp('paint', 'untitled - Paint', 'iframe', '/images/icons/paint-16x16.png?v=2', 800, 600, {
-                    src: '/programs/jspaint/index.html',
-                  })
-                }
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/paint-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>Paint</span>
-              </button>
-            </li>
-            <li className="hover:bg-black hover:text-white group">
-              <button
-                onClick={() =>
-                  launchApp(
-                    'display-properties',
-                    'Display Properties',
-                    'display-properties',
-                    '/images/icons/themes-16x16.png?v=2',
-                    360,
-                    400,
-                  )
-                }
-                className="w-full text-left py-1 px-2 flex items-center"
-              >
-                <img src="/images/icons/themes-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
-                <span>Display Properties</span>
-              </button>
-            </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() =>
+                      launchApp(
+                        'pinball',
+                        '3D Pinball for Windows - Space Cadet',
+                        'iframe',
+                        '/images/icons/pinball-16x16.png?v=2',
+                        600,
+                        440,
+                        {
+                          src: '/programs/pinball/space-cadet.html',
+                        },
+                      )
+                    }
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/pinball-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>3D Pinball</span>
+                  </button>
+                </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() =>
+                      launchApp('paint', 'untitled - Paint', 'iframe', '/images/icons/paint-16x16.png?v=2', 800, 600, {
+                        src: '/programs/jspaint/index.html',
+                      })
+                    }
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/paint-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>Paint</span>
+                  </button>
+                </li>
+                <li className="hover:bg-black hover:text-white group">
+                  <button
+                    onClick={() =>
+                      launchApp(
+                        'display-properties',
+                        'Display Properties',
+                        'display-properties',
+                        '/images/icons/themes-16x16.png?v=2',
+                        360,
+                        400,
+                      )
+                    }
+                    className="w-full text-left py-1 px-2 flex items-center"
+                  >
+                    <img src="/images/icons/themes-32x32.png?v=2" alt="" className="w-6 h-6 mr-3 image-render-pixelated" />
+                    <span>Display Properties</span>
+                  </button>
+                </li>
+              </>
+            )}
           </ul>
         </div>
       )}
