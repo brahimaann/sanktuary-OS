@@ -98,6 +98,21 @@ const check = (name, ok, extra = '') => {
 };
 
 try {
+  const songs = '/api/tracks/songs';
+  const idea = { title: 'Midnight', status: 'Idea', credits: [{ name: 'bob', role: 'Writer' }], mentions: ['@carol'] };
+  check('songs require sign-in', (await fetch(B + songs)).status === 401);
+  const made = await call('bob', songs, 'POST', idea);
+  check('new song', made.status === 200 && made.data.editable);
+  const trackUrl = songs + '/' + made.data.id;
+  const outsider = (await call('alice', songs)).data[0];
+  check('uncredited member can view', outsider.title === idea.title && !outsider.editable);
+  check('uncredited admin cannot self-credit', (await call('alice', trackUrl, 'PATCH', { ...idea, mentions: ['@alice'] })).status === 403);
+  check('legacy track route cannot edit', (await call('alice', '/api/tracks/track/' + made.data.id, 'PATCH', idea)).status === 404);
+  check('unknown status rejected', (await call('bob', trackUrl, 'PATCH', { ...idea, status: 'Done' })).status === 400);
+  check('mentioned member edits', (await call('carol', trackUrl, 'PATCH', { ...idea, status: 'Mixing' })).status === 200);
+  check('credited member revokes mention', (await call('bob', trackUrl, 'PATCH', { ...idea, mentions: ['@caroline'] })).status === 200);
+  check('only exact mentions count', (await call('carol', trackUrl, 'PATCH', idea)).status === 403);
+
   // ── Private boards ──
   const board = (await call('bob', '/api/boards', 'POST', { name: 'Bob Board' })).data;
   const carolLive = stream('carol', `/api/boards/${board.id}/live`);

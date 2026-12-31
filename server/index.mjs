@@ -2030,6 +2030,43 @@ async function tracksApi(req, res, url) {
     );
   };
 
+  // Console songs use the track store without a release folder or release-wide edit rights.
+  if (what === 'songs') {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const song = (t) => t && !t.deleted && t.release === null && Array.isArray(t.credits);
+    const matches = (name) => name.replace(/^@/, '').toLowerCase() === me.toLowerCase();
+    const edits = (t) => t.credits.some((c) => matches(c.name)) || t.mentions.some(matches);
+    const view = (t) => ({ id: t.id, title: t.title, status: t.status, credits: t.credits, mentions: t.mentions, editable: edits(t) });
+    if (req.method === 'GET' && !id) return json(res, Object.values(db.tracks).filter(song).map(view).reverse());
+    const create = req.method === 'POST' && !id;
+    if (!create && !(req.method === 'PATCH' && id)) fail(405, 'Use POST to create or PATCH to edit');
+    const input = await jsonBody(req);
+    const old = own(db.tracks, id);
+    if (!create && !song(old)) fail(404, 'Song not found');
+    if (!create && !edits(old)) fail(403, 'Only credited or mentioned members can edit');
+    const text = (s) => typeof s === 'string' && s.trim() && s.length <= 80 && !/[\r\n]/.test(s);
+    if (!text(input?.title) || !['Idea', 'Recording', 'Mixing', 'Mastered', 'Out'].includes(input.status))
+      fail(400, 'Check title and status');
+    if (!Array.isArray(input.credits) || !input.credits.length || input.credits.some((c) => !text(c?.name) || !text(c.role)))
+      fail(400, 'Each credit needs a name and role');
+    if (!Array.isArray(input.mentions) || input.mentions.some((v) => typeof v !== 'string' || !/^@[\w.-]{1,64}$/.test(v)))
+      fail(400, 'Use @nicknames for mentions');
+    const credits = input.credits.map((c) => ({ name: c.name.trim(), role: c.role.trim() }));
+    const mentions = [...new Set(input.mentions)];
+    if (create && !edits({ credits, mentions })) fail(400, 'Include your nickname in credits or mentions');
+    const t = create ? newTrack(db, { id: null }, input.title, me, 'created the song') : old;
+    Object.assign(t, {
+      title: input.title.trim(),
+      status: input.status,
+      credits,
+      mentions,
+      updated: new Date().toISOString(),
+      updatedBy: me,
+    });
+    await saveTracks();
+    return json(res, view(t));
+  }
+
   if (req.method === 'GET' && !what) {
     const releases = Object.values(db.releases)
       .filter((r) => canSeeRelease(user, r))
